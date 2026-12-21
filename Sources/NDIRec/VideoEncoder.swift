@@ -69,10 +69,13 @@ final class VideoEncoder {
         }
         VTCompressionSessionPrepareToEncodeFrames(s)
 
-        var hw: CFBoolean?
-        if VTSessionCopyProperty(s, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-                                 allocator: kCFAllocatorDefault, valueOut: &hw) == noErr, let hw {
-            isHardware = CFBooleanGetValue(hw)
+        var hw: Unmanaged<CFTypeRef>?
+        let st2 = withUnsafeMutablePointer(to: &hw) { ptr in
+            VTSessionCopyProperty(s, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
+                                  allocator: kCFAllocatorDefault, valueOut: UnsafeMutableRawPointer(ptr))
+        }
+        if st2 == noErr, let value = hw?.takeRetainedValue() {
+            isHardware = (value as? NSNumber)?.boolValue
         }
     }
 
