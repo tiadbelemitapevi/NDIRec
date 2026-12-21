@@ -44,7 +44,7 @@ Os passos de uso estão nos **[tutoriais](https://tiadbelemitapevi.github.io/NDI
 
 ## Compilar a partir do código
 
-Cada push na `main` é compilado automaticamente num Mac do GitHub (aba **Actions**). Cada tag `vX.Y.Z` publica a versão em **Releases**.
+Cada push na `main` é compilado automaticamente num Mac do GitHub (aba **Actions**). Para publicar uma versão em **Releases**, rode o workflow com o número da versão, como explicado abaixo.
 
 Para compilar no seu Mac:
 
@@ -59,8 +59,8 @@ O script embute a `libndi`, a ferramenta *NDI Record* e um FFmpeg estático (bai
 ### Publicar uma nova versão
 
 1. Descreva as mudanças no topo do [CHANGELOG.md](CHANGELOG.md) (`## [1.1.0] — data`).
-2. Crie e envie a tag: `git tag v1.1.0 && git push origin v1.1.0`.
-3. O GitHub compila e publica a versão com o app pronto e o código.
+2. Em **Actions › Compilar NDI Rec › Run workflow**, informe a versão (ex.: `1.1.0`). Também dá para enviar uma tag `v1.1.0`.
+3. O GitHub compila e publica a versão em Releases, com o app pronto e o código.
 
 ## Estrutura
 
