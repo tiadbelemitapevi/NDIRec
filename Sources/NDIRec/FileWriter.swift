@@ -55,8 +55,12 @@ struct TimecodeInfo {
         guard st == noErr, let fmt else { return nil }
         let date = Date(timeIntervalSinceReferenceDate: wallStart)
         let c = Calendar.current.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
-        let secs = Double((c.hour ?? 0) * 3600 + (c.minute ?? 0) * 60 + (c.second ?? 0))
-            + Double(c.nanosecond ?? 0) / 1e9
+        let h: Int = c.hour ?? 0
+        let m: Int = c.minute ?? 0
+        let sec: Int = c.second ?? 0
+        let ns: Int = c.nanosecond ?? 0
+        let whole: Int = h * 3600 + m * 60 + sec
+        let secs: Double = Double(whole) + Double(ns) / 1e9
         return TimecodeInfo(startFrame: Int64(secs * Double(best.1)), fps: f, quanta: best.1,
                             frameDuration: best.2, format: fmt)
     }
