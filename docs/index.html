@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NDI Rec — Gravador multicâmera NDI para Mac</title>
+<meta name="description" content="Monitore e grave até 16 fontes NDI no Mac com Apple Silicon: multiview, ProRes pelo motor dedicado, redundância, timecode para multicâmera e controle pelo celular.">
+<meta name="theme-color" content="#0b0c10">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='%23ff3b30'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0b0c10; --bg2: #101218; --panel: #15181f; --panel2: #1b1f28; --line: #262b36;
+    --txt: #e9ebf0; --mut: #9aa1ae; --dim: #6b7280;
+    --rec: #ff3b30; --amber: #ffb020; --green: #30d158; --blue: #3b82f6;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--txt);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased; }
+  a { color: #8ab4ff; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, kbd { font-family: var(--mono); font-size: .88em; }
+  code { background: #1d212b; border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; }
+  kbd { background: #20242e; border: 1px solid #333a48; border-bottom-width: 2px; padding: 1px 6px; border-radius: 6px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 22px; }
+
+  /* nav */
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(11,12,16,.82);
+    backdrop-filter: saturate(150%) blur(14px); -webkit-backdrop-filter: saturate(150%) blur(14px);
+    border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 800; letter-spacing: -.01em; color: var(--txt); font-size: 18px; }
+  .brand:hover { text-decoration: none; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--rec); box-shadow: 0 0 12px rgba(255,59,48,.7); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  nav .links { display: flex; gap: 18px; margin-left: auto; font-size: 14px; }
+  nav .links a { color: var(--mut); }
+  nav .links a:hover { color: var(--txt); text-decoration: none; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 10px;
+    font-weight: 650; font-size: 15px; border: 1px solid transparent; cursor: pointer; transition: .15s; }
+  .btn:hover { text-decoration: none; transform: translateY(-1px); }
+  .btn.primary { background: var(--rec); color: #fff; box-shadow: 0 8px 24px rgba(255,59,48,.25); }
+  .btn.primary:hover { background: #ff5147; }
+  .btn.ghost { border-color: #343a47; color: var(--txt); background: #151820; }
+  .btn.small { padding: 7px 13px; font-size: 13px; border-radius: 8px; }
+  @media (max-width: 860px) { nav .links { display: none; } nav .btn.small { margin-left: auto; } }
+
+  /* hero */
+  header.hero { padding: 72px 0 40px; background:
+      radial-gradient(900px 400px at 15% -10%, rgba(255,59,48,.16), transparent 60%),
+      radial-gradient(800px 420px at 95% 0%, rgba(59,130,246,.14), transparent 60%); }
+  .eyebrow { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--mut);
+    border: 1px solid var(--line); background: #12151c; padding: 5px 12px; border-radius: 999px; }
+  .eyebrow b { color: var(--txt); font-weight: 650; }
+  h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.04; letter-spacing: -.035em; margin: 18px 0 16px; font-weight: 850; }
+  h1 .hl { background: linear-gradient(90deg, #fff, #ffb3ad 55%, #ff3b30); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { font-size: clamp(17px, 2.2vw, 20px); color: #c4c9d3; max-width: 720px; margin: 0 0 28px; }
+  .cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .cta .meta { color: var(--dim); font-size: 13px; }
+
+  /* mock do app */
+  .mock { margin-top: 46px; border: 1px solid #2a2f3b; border-radius: 16px; overflow: hidden;
+    background: #07080b; box-shadow: 0 40px 120px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.02) inset; }
+  .mbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #14161c; border-bottom: 1px solid #22262f; font-size: 12px; }
+  .lights { display: flex; gap: 6px; margin-right: 8px; }
+  .lights i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .mbtn { padding: 5px 10px; border-radius: 7px; background: #232733; color: #dfe3ea; font-weight: 600; white-space: nowrap; }
+  .mbtn.red { background: var(--rec); color: #fff; }
+  .mbar .sp { flex: 1; }
+  .mgrid { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 3px; padding: 3px; aspect-ratio: 16 / 9; }
+  .tile { position: relative; border-radius: 4px; overflow: hidden; min-height: 0; }
+  .tile.big { grid-column: span 2; grid-row: span 2; }
+  .tile .scene { position: absolute; inset: 0; }
+  .tile .nm { position: absolute; left: 6px; top: 6px; font: 700 11px/1 -apple-system, sans-serif; background: rgba(0,0,0,.6); padding: 4px 6px; border-radius: 4px; }
+  .tile .badge { position: absolute; right: 6px; top: 6px; font: 700 10px/1 var(--mono); padding: 4px 6px; border-radius: 4px; background: rgba(0,0,0,.6); }
+  .tile .badge.rec { background: var(--rec); }
+  .tile.rec { box-shadow: inset 0 0 0 2px var(--rec); }
+  .tile .vu { position: absolute; left: 5px; top: 28%; bottom: 18%; display: flex; gap: 2px; align-items: flex-end; }
+  .tile .vu span { width: 3px; height: 100%; background: rgba(0,0,0,.45); position: relative; border-radius: 1px; overflow: hidden; }
+  .tile .vu span::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--h, 30%);
+    background: linear-gradient(to top, var(--green) 0 70%, #f5d000 70% 88%, var(--rec) 88%); transition: height .09s linear; }
+  .mfoot { display: flex; gap: 18px; padding: 8px 12px; font: 11px/1.4 var(--mono); color: #aab1bd; background: #14161c; border-top: 1px solid #22262f; overflow: hidden; white-space: nowrap; }
+  .mfoot .tag { background: var(--rec); color: #fff; padding: 1px 6px; border-radius: 4px; font-weight: 700; }
+  @media (max-width: 700px) { .mgrid { grid-template-columns: repeat(2, 1fr); aspect-ratio: auto; grid-auto-rows: 90px; } .tile.big { grid-row: span 2; } .mbar .opt { display: none; } }
+
+  /* seções */
+  section { padding: 76px 0; border-top: 1px solid #161a22; }
+  section.alt { background: var(--bg2); }
+  h2 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -.025em; margin: 0 0 10px; line-height: 1.1; }
+  .sub { color: var(--mut); margin: 0 0 36px; max-width: 760px; font-size: 17px; }
+  .grid { display: grid; gap: 16px; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  @media (max-width: 900px) { .g3 { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 640px) { .g3, .g2 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+  .card h3 { margin: 12px 0 6px; font-size: 17px; letter-spacing: -.01em; }
+  .card p { margin: 0; color: var(--mut); font-size: 15px; }
+  .ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: #222735; }
+  .ico svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .c-red { color: #ff8a80; } .c-blue { color: #8ab4ff; } .c-green { color: #7ee2a0; } .c-amber { color: #ffd27a; } .c-violet { color: #c4a6ff; }
+
+  .stats { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
+  .stat { flex: 1 1 160px; background: #11141b; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .stat b { display: block; font-size: 22px; letter-spacing: -.02em; }
+  .stat span { color: var(--mut); font-size: 13px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #191d26; color: #c9ced8; font-weight: 650; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+  tr:last-child td { border-bottom: 0; }
+  td .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #232836; color: #c9ced8; }
+  .tbl-wrap { overflow-x: auto; border-radius: var(--radius); }
+  .note { color: var(--dim); font-size: 13px; margin-top: 10px; }
+
+  /* passos */
+  .steps { counter-reset: s; display: grid; gap: 14px; }
+  .step { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px 18px 64px; }
+  .step::before { counter-increment: s; content: counter(s); position: absolute; left: 18px; top: 17px; width: 30px; height: 30px; border-radius: 50%;
+    background: var(--rec); color: #fff; font-weight: 800; display: grid; place-items: center; font-size: 14px; }
+  .step h3 { margin: 0 0 4px; font-size: 17px; }
+  .step p { margin: 0; color: var(--mut); }
+  pre { background: #0d0f14; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font: 13px/1.5 var(--mono); color: #d7dbe3; margin: 10px 0 0; }
+
+  /* tutoriais */
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 12px; overflow: hidden; }
+  summary { cursor: pointer; list-style: none; padding: 18px 20px; display: flex; align-items: center; gap: 14px; font-weight: 650; font-size: 17px; }
+  summary::-webkit-details-marker { display: none; }
+  summary .n { font: 700 12px/1 var(--mono); color: var(--mut); border: 1px solid #343a47; border-radius: 6px; padding: 5px 7px; }
+  summary::after { content: "+"; margin-left: auto; color: var(--mut); font-size: 22px; font-weight: 400; transition: .2s; }
+  details[open] summary::after { transform: rotate(45deg); }
+  details .body { padding: 0 22px 20px 22px; color: #c7ccd6; }
+  details .body ol, details .body ul { padding-left: 20px; margin: 6px 0; }
+  details .body li { margin: 6px 0; }
+  .tip { border-left: 3px solid var(--amber); background: #1a1710; padding: 10px 14px; border-radius: 0 8px 8px 0; color: #e8dcc0; margin-top: 12px; font-size: 15px; }
+  .tip.red { border-color: var(--rec); background: #1c1112; color: #f2cfcc; }
+
+  /* novidades */
+  .rel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+  .rel h3 { margin: 0 0 4px; }
+  .rel .when { color: var(--dim); font-size: 13px; margin-bottom: 12px; }
+  .rel .md { color: #c7ccd6; font-size: 15px; }
+  .rel .md h4 { margin: 14px 0 4px; color: var(--txt); }
+  .rel .md ul { padding-left: 20px; margin: 4px 0; }
+
+  /* faq */
+  .faq h3 { font-size: 17px; margin: 0 0 6px; }
+  .faq p { margin: 0; color: var(--mut); }
+
+  footer { border-top: 1px solid #161a22; padding: 36px 0 60px; color: var(--dim); font-size: 13px; }
+  footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; justify-content: space-between; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#"><span class="dot"></span> NDI Rec</a>
+    <div class="links">
+      <a href="#recursos">Recursos</a>
+      <a href="#formatos">Formatos</a>
+      <a href="#instalar">Instalar</a>
+      <a href="#tutoriais">Tutoriais</a>
+      <a href="#desempenho">Desempenho</a>
+      <a href="#novidades">Novidades</a>
+      <a href="#faq">Dúvidas</a>
+      <a href="https://github.com/tiadbelemitapevi/NDIRec">GitHub</a>
+    </div>
+    <a class="btn primary small dl-link" href="https://github.com/tiadbelemitapevi/NDIRec/releases/latest">Baixar</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow"><span class="dot" style="width:8px;height:8px"></span> <b id="ver-badge">Versão mais recente</b> · Mac com Apple Silicon</span>
+    <h1>Grave todas as suas câmeras <span class="hl">NDI</span> <span style="white-space:nowrap">no Mac.</span><br>Sem perder um quadro.</h1>
+    <p class="lead">O NDI Rec monitora e grava até 16 fontes NDI ao mesmo tempo, em NDI nativo ou ProRes, com cópia em dois discos e timecode para montar o multicâmera no Final Cut em segundos. Também dá para operar pelo celular.</p>
+    <div class="cta">
+      <a class="btn primary dl-link" href="https://github.com/tiadbelemitapevi/NDIRec/releases/latest">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></svg>
+        Baixar para Mac
+      </a>
+      <a class="btn ghost" href="#tutoriais">Ver tutoriais</a>
+      <span class="meta" id="dl-meta">Apple Silicon · macOS 13 ou mais recente · NDI e conversor inclusos</span>
+    </div>
+
+    <!-- representação ilustrativa da interface -->
+    <div class="mock" aria-label="Ilustração da tela do NDI Rec">
+      <div class="mbar">
+        <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+        <span class="mbtn red">● Gravar todos</span>
+        <span class="mbtn opt">■ Parar todos</span>
+        <span style="color:#ff8a80;font-weight:700" class="opt">● 8 gravando</span>
+        <span class="sp"></span>
+        <span class="mbtn opt">▦ Layout · 4 col.</span>
+        <span class="mbtn opt">＋ Adicionar fonte</span>
+        <span class="mbtn opt">✓ Ensaio</span>
+        <span class="mbtn">⚙ Configurações</span>
+      </div>
+      <div class="mgrid" id="mgrid"></div>
+      <div class="mfoot">
+        <span class="tag">GRAVANDO</span>
+        <span>SanDisk: 1,6 TB livres · 1.180 Mbps · cabe 3h04</span>
+        <span>CPU Mac 23% · app 6%</span>
+        <span>Rede ≈ 1.210 Mbps</span>
+        <span>ProRes 33%</span>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><b>16</b><span>fontes NDI simultâneas</span></div>
+      <div class="stat"><b>2</b><span>discos ao mesmo tempo (redundância)</span></div>
+      <div class="stat"><b>0%</b><span>de recodificação no modo NDI nativo</span></div>
+      <div class="stat"><b>10 s</b><span>fragmentos à prova de travamento</span></div>
+    </div>
+  </div>
+</header>
+
+<section id="recursos">
+  <div class="wrap">
+    <h2>Feito para evento ao vivo</h2>
+    <p class="sub">Cada detalhe foi pensado para quem não pode errar: a gravação continua mesmo com disco cheio, rede instável ou aplicativo travado, e você fica sabendo antes que vire problema.</p>
+    <div class="grid g3">
+      <div class="card"><div class="ico c-red"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></div>
+        <h3>Multiview fluido</h3><p>Até 16 quadros, de 1 a 6 colunas, quadros grandes e reordenação arrastando. A exibição é cadenciada pelo timestamp NDI, sem trancos. Clique duplo amplia um quadro.</p></div>
+      <div class="card"><div class="ico c-blue"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
+        <h3>Barras que somem</h3><p>Com <kbd>⌘B</kbd> as imagens ocupam a tela inteira. Mexa o mouse e os controles voltam. Alertas críticos continuam sempre visíveis.</p></div>
+      <div class="card"><div class="ico c-green"><svg viewBox="0 0 24 24"><path d="M3 12h3l3-8 4 16 3-8h5"/></svg></div>
+        <h3>NDI nativo ou ProRes</h3><p>Grave o fluxo NDI original sem recodificar, ou ProRes e H.264/HEVC usando o motor ProRes e o Media Engine do Apple Silicon.</p></div>
+      <div class="card"><div class="ico c-amber"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="6" rx="1.5"/><rect x="3" y="13" width="18" height="6" rx="1.5"/><path d="M7 8h.01M7 16h.01"/></svg></div>
+        <h3>Redundância real</h3><p>Grava em dois discos ao mesmo tempo, codificando uma vez só. Se um disco for desconectado, o outro continua, e o app nunca grava no disco interno por engano.</p></div>
+      <div class="card"><div class="ico c-violet"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+        <h3>Timecode para multicâmera</h3><p>Todos os arquivos levam a hora do dia como timecode. No Final Cut, "Sincronizar usando timecode" alinha as câmeras sozinho.</p></div>
+      <div class="card"><div class="ico c-green"><svg viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg></div>
+        <h3>Áudio sob controle</h3><p>Medidores por canal, ouvir qualquer fonte, escolha de canais, faixa multicanal ou mono por canal, PCM 24-bit e WAV separado por canal.</p></div>
+      <div class="card"><div class="ico c-red"><svg viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg></div>
+        <h3>Ensaio automático</h3><p>Antes do evento, grava alguns segundos e confere tudo: vídeo, áudio, timecode, taxa real, quadros perdidos, CPU, rede e quanto tempo cabe no disco.</p></div>
+      <div class="card"><div class="ico c-blue"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></div>
+        <h3>Conversão para ProRes</h3><p>Converte gravações NDI nativas para ProRes pelo motor dedicado, sozinho depois do evento, já pronto para editar.</p></div>
+      <div class="card"><div class="ico c-amber"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></div>
+        <h3>Controle pelo celular</h3><p>Abra o endereço mostrado no app e acompanhe miniaturas, medidores e alertas, com gravar e parar por câmera. Pode proteger com PIN.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="formatos" class="alt">
+  <div class="wrap">
+    <h2>Qual formato usar?</h2>
+    <p class="sub">Valores aproximados por câmera em 1080p60. Em 1080p30 o espaço cai para cerca de dois terços. O app mostra a previsão real de cada câmera e de cada disco.</p>
+    <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Formato</th><th>Taxa</th><th>Espaço por hora</th><th>Processamento</th><th>Quando usar</th></tr></thead>
+      <tbody>
+        <tr><td><b>NDI nativo</b></td><td>~150 Mbps</td><td>~68 GB</td><td><span class="pill">mínimo</span> só grava o que chega</td><td>Muitas câmeras, Mac ocupado com outras coisas (Logic, vMix). Converta para ProRes depois.</td></tr>
+        <tr><td><b>ProRes Proxy</b></td><td>~90 Mbps</td><td>~41 GB</td><td><span class="pill">baixo</span> motor ProRes</td><td>Eventos longos com pouco disco; edição leve.</td></tr>
+        <tr><td><b>ProRes LT</b></td><td>~204 Mbps</td><td>~92 GB</td><td><span class="pill">baixo</span> motor ProRes</td><td>Equilíbrio ideal para eventos, já pronto para o Final Cut.</td></tr>
+        <tr><td><b>ProRes 422</b></td><td>~294 Mbps</td><td>~132 GB</td><td><span class="pill">baixo</span> motor ProRes</td><td>Máxima qualidade de edição em 4:2:2.</td></tr>
+        <tr><td><b>ProRes HQ / 4444</b></td><td>440–660 Mbps</td><td>200–300 GB</td><td><span class="pill">médio</span> motor ProRes</td><td>Correção de cor pesada, gráficos com alfa.</td></tr>
+        <tr><td><b>H.264 / HEVC</b></td><td>você escolhe</td><td>ex.: 25 Mbps ≈ 11 GB</td><td><span class="pill">baixo</span> Media Engine</td><td>Arquivos pequenos para entregar ou subir direto.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="note">Nos formatos ProRes e H.264, o Mac precisa decodificar o NDI antes de codificar. No modo NDI nativo não há nem uma coisa nem outra, por isso ele é o mais leve.</p>
+  </div>
+</section>
+
+<section id="instalar">
+  <div class="wrap">
+    <h2>Instalar em 1 minuto</h2>
+    <p class="sub">O app já vem com tudo dentro (NDI e conversor). Não é preciso instalar NDI Tools nem SDK no Mac que vai gravar.</p>
+    <div class="steps">
+      <div class="step"><h3>Baixe a última versão</h3><p>Clique em <a class="dl-link" href="https://github.com/tiadbelemitapevi/NDIRec/releases/latest">Baixar para Mac</a> e abra o arquivo <code>NDI-Rec-…-macOS-AppleSilicon.zip</code>.</p></div>
+      <div class="step"><h3>Arraste para Aplicativos</h3><p>Mova o <b>NDI Rec.app</b> para a pasta <b>Aplicativos</b>.</p></div>
+      <div class="step"><h3>Libere a primeira abertura</h3><p>O app não vem da App Store, então o macOS pede confirmação. Tente abrir uma vez, vá em <b>Ajustes do Sistema › Privacidade e Segurança</b> e clique em <b>Abrir Mesmo Assim</b>. Se preferir, rode no Terminal:</p>
+        <pre>xattr -dr com.apple.quarantine "/Applications/NDI Rec.app"</pre></div>
+      <div class="step"><h3>Permita a rede local</h3><p>Quando o macOS perguntar, permita o acesso à rede local. Sem isso o app não encontra as fontes NDI.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="tutoriais" class="alt">
+  <div class="wrap">
+    <h2>Tutoriais</h2>
+    <p class="sub">Do primeiro uso até a edição no Final Cut.</p>
+
+    <details open>
+      <summary><span class="n">01</span> Primeiros passos: fontes e layout</summary>
+      <div class="body">
+        <ol>
+          <li>Abra o app. Os quadros vazios mostram o botão <b>Escolher fonte NDI</b>, que lista as fontes encontradas na rede.</li>
+          <li>Para criar mais quadros, use <b>Adicionar fonte</b> (<kbd>⌘N</kbd>). Dê um nome, como <i>CAM 1</i> ou <i>Púlpito</i>; ele vai no nome dos arquivos.</li>
+          <li>Em <b>Layout</b>, escolha um modelo pronto (2×2, 3×3, 4×4, 1 grande + 5…) ou o número de colunas.</li>
+          <li>Para mudar o tamanho de um quadro, use o botão direito nele › <b>Tamanho do quadro</b>. Para trocar de lugar, arraste um quadro sobre outro.</li>
+          <li>Passe o mouse sobre um quadro para ver resolução, áudio, taxa prevista e os botões <b>Gravar</b>, <b>Ouvir</b>, <b>Ampliar</b> e <b>Configurar</b>.</li>
+        </ol>
+        <div class="tip">Quadros que só exibem (sem gravar) podem ficar em <b>baixa banda</b>. Eles usam o proxy NDI e quase não pesam na rede e no processador.</div>
+      </div>
+    </details>
+
+    <details>
+      <summary><span class="n">02</span> Gravar um evento</summary>
+      <div class="body">
+        <ol>
+          <li>Em <b>Configurações</b>, defina o <b>destino principal</b> e, se possível, um destino de <b>redundância</b> num disco diferente.</li>
+          <li>Escolha se quer <b>dividir os arquivos</b> a cada 5, 10, 15, 30 ou 60 minutos (opcional).</li>
+          <li>Em cada quadro (⚙), escolha a função <b>Gravar + exibir</b>, o formato e os canais de áudio.</li>
+          <li>Confira a previsão na barra inferior: espaço livre, taxa e quanto tempo cabe em cada disco.</li>
+          <li>Clique em <b>Gravar todos</b> (<kbd>⇧⌘R</kbd>). Cada quadro mostra <b>REC</b> com o tempo decorrido.</li>
+          <li>Para parar, use <b>Parar todos</b> ou o botão de cada quadro. O app sempre pede confirmação.</li>
+        </ol>
+        <p>Os arquivos ficam em <code>Destino / AAAA-MM-DD / CAM 1 / CAM 1_AAAA-MM-DD_HH-MM-SS.mov</code>.</p>
+        <div class="tip red">Fechar a tampa do MacBook faz o Mac dormir, a menos que ele esteja na tomada e com monitor externo. Durante a gravação o app impede o repouso automático, mas não o da tampa.</div>
+      </div>
+    </details>
+
+    <details>
+      <summary><span class="n">03</span> Ensaio antes do evento</summary>
+      <div class="body">
+        <ol>
+          <li>Com todas as fontes no ar (e o Logic, o vMix e o que mais for usar abertos), clique em <b>Ensaio</b>.</li>
+          <li>Escolha a duração (15 a 120 s) e clique em <b>Iniciar ensaio</b>.</li>
+          <li>No final aparece um relatório: <b>✓ tudo certo</b>, <b>⚠ atenção</b> ou <b>✗ problemas</b>, com detalhes por câmera (vídeo, áudio, timecode, taxa real e quadros perdidos) e do Mac (CPU, rede, disco).</li>
+        </ol>
+        <div class="tip">Os arquivos de teste ficam na pasta <code>_Ensaio NDIRec</code> e, por padrão, vão para o Lixo no final.</div>
+      </div>
+    </details>
+
+    <details>
+      <summary><span class="n">04</span> Montar o multicâmera no Final Cut</summary>
+      <div class="body">
+        <ol>
+          <li>Importe os arquivos de todas as câmeras (ProRes ou H.264; para NDI nativo, veja o tutorial 05).</li>
+          <li>Selecione os clipes e escolha <b>Arquivo › Novo › Clipe Multicâmera</b>.</li>
+          <li>Em <b>Sincronização</b>, escolha <b>Timecode</b>.</li>
+          <li>Pronto: todas as câmeras ficam alinhadas pela hora em que cada quadro chegou ao Mac.</li>
+        </ol>
+        <div class="tip">Como todas as câmeras usam o relógio do mesmo Mac, o alinhamento fica preciso mesmo com fontes de computadores diferentes.</div>
+      </div>
+    </details>
+
+    <details>
+      <summary><span class="n">05</span> NDI nativo + conversão para ProRes</summary>
+      <div class="body">
+        <p>O NDI nativo é o modo mais leve e mais seguro ao vivo, mas o Final Cut não abre esse formato. A solução é converter para ProRes.</p>
+        <ol>
+          <li>Em <b>Configurações › Conversão</b>, ligue <b>Converter automaticamente</b> e escolha o ProRes (LT é o recomendado).</li>
+          <li>Por padrão a conversão espera todas as gravações terminarem, para não disputar processador com Logic e vMix. Se quiser converter durante o evento, ligue a opção correspondente.</li>
+          <li>Acompanhe tudo no botão <b>Conversões</b>. Arquivos antigos podem ser convertidos em <b>Converter arquivos…</b>.</li>
+          <li>Opcional: mandar o original NDI para o Lixo depois de converter, para economizar espaço.</li>
+        </ol>
+        <div class="tip">O ProRes é salvo ao lado do original (<code>…_ProResLT.mov</code>), com timecode e áudio. Com redundância, ele também é copiado para o segundo disco.</div>
+      </div>
+    </details>
+
+    <details>
+      <summary><span class="n">06</span> Controle pelo celular</summary>
+      <div class="body">
+        <ol>
+          <li>Em <b>Configurações › Controle pelo navegador</b>, deixe ativado e defina um <b>PIN</b>.</li>
+          <li>Abra no celular o endereço mostrado na barra inferior do app (ex.: <code>http://192.168.0.10:8090</code>); clique nele no Mac para copiar.</li>
+          <li>Você vê miniaturas, medidores, alertas e o espaço em disco, e pode gravar ou parar cada câmera ou todas.</li>
+        </ol>
+        <div class="tip red">Sem PIN, qualquer pessoa na mesma rede pode parar gravações. Em rede corporativa ou de evento, use sempre um PIN.</div>
+      </div>
+    </details>
+
+    <details>
+      <summary><span class="n">07</span> Áudio: canais, monitoração e WAV</summary>
+      <div class="body">
+        <ul>
+          <li><b>Ouvir:</b> o botão 🎧 do quadro toca o áudio daquela fonte na saída padrão do Mac (uma fonte por vez).</li>
+          <li><b>Canais:</b> nas configurações do quadro, informe quais gravar (<code>1-2</code>, <code>1,2,5-8</code>…). Vazio grava todos.</li>
+          <li><b>Faixas:</b> uma faixa multicanal ou uma faixa mono por canal, como cada canal da XR18 separado.</li>
+          <li><b>WAV por canal:</b> grava também um WAV 24-bit de cada canal, prontos para mixar no Logic.</li>
+        </ul>
+      </div>
+    </details>
+
+    <details>
+      <summary><span class="n">08</span> Atalhos de teclado</summary>
+      <div class="body">
+        <div class="tbl-wrap"><table>
+          <tbody>
+            <tr><td><kbd>⇧⌘R</kbd></td><td>Gravar todos</td></tr>
+            <tr><td><kbd>⇧⌘.</kbd></td><td>Parar todos (com confirmação)</td></tr>
+            <tr><td><kbd>⌘B</kbd></td><td>Ocultar/fixar barras (imagens na tela toda)</td></tr>
+            <tr><td><kbd>⌃⌘F</kbd></td><td>Tela cheia</td></tr>
+            <tr><td><kbd>⌘N</kbd></td><td>Adicionar fonte</td></tr>
+            <tr><td><kbd>⌘,</kbd></td><td>Configurações</td></tr>
+            <tr><td>Clique duplo</td><td>Ampliar/reduzir um quadro (<kbd>Esc</kbd> volta)</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </details>
+  </div>
+</section>
+
+<section id="desempenho">
+  <div class="wrap">
+    <h2>Desempenho no Apple Silicon</h2>
+    <p class="sub">O app distribui o trabalho entre os núcleos e motores do chip. Na maioria dos casos o limite é a rede e o disco, não o Mac.</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3>Motores ProRes por chip</h3>
+        <div class="tbl-wrap" style="margin-top:10px"><table>
+          <tbody>
+            <tr><td>M1</td><td>ProRes por software (núcleos de desempenho)</td></tr>
+            <tr><td>M1 Pro · M2 · M3 · M4 e Pro</td><td>1 motor ProRes</td></tr>
+            <tr><td>M1/M2/M3/M4 Max</td><td>2 motores ProRes</td></tr>
+            <tr><td>Ultra</td><td>4 motores ProRes</td></tr>
+          </tbody>
+        </table></div>
+        <p class="note">Em Configurações › Este Mac o app mostra o seu chip e os motores disponíveis. Na gravação, cada quadro indica "encoder HW" (motor) ou "SW".</p>
+      </div>
+      <div class="card">
+        <h3>Rede e disco</h3>
+        <p>Uma fonte NDI completa em 1080p60 usa cerca de 150 Mbps. A partir de 6 a 7 câmeras completas, 1 GbE não basta: use 2,5 ou 10 GbE (adaptador Thunderbolt no MacBook). Fontes NDI|HX usam bem menos.</p>
+        <p style="margin-top:10px">8 câmeras em ProRes 422 gravam cerca de 300 MB/s por destino. Um SSD externo USB 3.2 ou Thunderbolt dá conta; HD mecânico não.</p>
+      </div>
+      <div class="card">
+        <h3>Junto com Logic, vMix e afins</h3>
+        <p>Recepção e gravação rodam com prioridade alta. Conversões, controle web e estatísticas usam prioridade baixa, nos núcleos de eficiência. O áudio do Logic roda em tempo real, acima de tudo. Para sobrar o máximo de processador: NDI nativo, exibição em baixa banda e até 30 fps na tela.</p>
+      </div>
+      <div class="card">
+        <h3>Mesma fonte em vários quadros</h3>
+        <p>Se dois quadros usam a mesma fonte (por exemplo, o Program do vMix), o app recebe e decodifica uma vez só e entrega a ambos. O quadro mostra "fonte compartilhada ×2".</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="novidades" class="alt">
+  <div class="wrap">
+    <h2>Novidades</h2>
+    <p class="sub">A versão mais recente, publicada automaticamente a cada atualização.</p>
+    <div class="rel" id="rel">
+      <h3 id="rel-title">Carregando…</h3>
+      <div class="when" id="rel-when"></div>
+      <div class="md" id="rel-body"></div>
+      <p style="margin-top:16px"><a href="https://github.com/tiadbelemitapevi/NDIRec/releases">Todas as versões →</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2>Dúvidas frequentes</h2>
+    <div class="grid g2 faq" style="margin-top:28px">
+      <div class="card"><h3>"O app não pode ser aberto" ou "está danificado"</h3><p>É a proteção do macOS para apps fora da App Store. Siga o passo 3 da instalação: Privacidade e Segurança › Abrir Mesmo Assim, ou o comando <code>xattr</code>.</p></div>
+      <div class="card"><h3>Não aparece nenhuma fonte NDI</h3><p>Permita a rede local (Ajustes do Sistema › Privacidade e Segurança › Rede Local). Se as fontes estão em outra sub-rede, informe os IPs em Configurações › NDI › IPs extras.</p></div>
+      <div class="card"><h3>O Final Cut não abre o arquivo NDI nativo</h3><p>Ele não reconhece o codec NDI (SpeedHQ). Use a conversão para ProRes (tutorial 05) ou grave direto em ProRes.</p></div>
+      <div class="card"><h3>Gravou sem áudio</h3><p>Veja nas informações do quadro se a fonte envia áudio ("2 canais 48 kHz"). Se a fonte não envia, o app avisa e grava só o vídeo. Na saída do vMix, confira se o áudio está habilitado no NDI.</p></div>
+      <div class="card"><h3>Onde vejo o que aconteceu num evento?</h3><p>No registro diário em <code>~/Library/Logs/NDIRec/</code> (Configurações › Abrir pasta): início e fim, arquivos, erros, alertas e conversões.</p></div>
+      <div class="card"><h3>E se o disco encher ou for desconectado?</h3><p>Com redundância, o outro destino continua gravando. O app alerta antes de encher e se recusa a gravar num disco ausente, em vez de encher o disco do sistema.</p></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div>NDI Rec · <a href="https://github.com/tiadbelemitapevi/NDIRec">código no GitHub</a> · <a href="https://github.com/tiadbelemitapevi/NDIRec/blob/main/THIRD_PARTY.md">componentes de terceiros</a></div>
+    <div>NDI® é marca registrada da Vizrt NDI AB. Projeto independente, sem afiliação com a Vizrt. ProRes e Final Cut Pro são marcas da Apple Inc.</div>
+  </div>
+</footer>
+
+<script>
+  // ---------- quadros ilustrativos do multiview ----------
+  const scenes = [
+    'radial-gradient(60% 50% at 30% 70%,#c9a16a55,transparent),radial-gradient(30% 25% at 70% 30%,#ffffff22,transparent),linear-gradient(160deg,#2b3550 0%,#11151f 60%)',
+    'radial-gradient(50% 60% at 70% 40%,#e0b07a44,transparent),radial-gradient(35% 30% at 25% 65%,#ffffff18,transparent),linear-gradient(200deg,#3a2a24 0%,#120e10 65%)',
+    'linear-gradient(135deg,#1f3a4a,#0c1218)', 'linear-gradient(150deg,#3b2f4a,#0f0c16)',
+    'linear-gradient(120deg,#24402f,#0b120d)', 'linear-gradient(170deg,#4a3a22,#120e08)',
+    'linear-gradient(140deg,#2a3048,#0b0d15)', 'linear-gradient(110deg,#45262b,#120a0c)',
+    'linear-gradient(160deg,#203a3e,#0a1214)', 'linear-gradient(130deg,#38324a,#0e0c14)'
+  ];
+  const names = ['CAM 1 · Palco', 'CAM 2 · Plateia', 'CAM 3', 'CAM 4', 'CAM 5', 'CAM 6', 'CAM 7', 'CAM 8', 'PROGRAM', 'TELÃO'];
+  const grid = document.getElementById('mgrid');
+  const t0 = Date.now() - 1000 * (3600 + 23 * 60 + 41);
+  names.forEach((n, i) => {
+    const el = document.createElement('div');
+    const rec = i < 8;
+    el.className = 'tile' + (i < 2 ? ' big' : '') + (rec ? ' rec' : '');
+    el.innerHTML = `<div class="scene" style="background:${scenes[i]}"></div>
+      <div class="nm">${n}</div>
+      <div class="badge ${rec ? 'rec' : ''}">${rec ? 'REC <span class="tc">1:23:41</span>' : 'SÓ EXIBE'}</div>
+      <div class="vu">${'<span></span>'.repeat(i < 2 ? 8 : 2)}</div>`;
+    grid.appendChild(el);
+  });
+  function fmt(ms) { const s = Math.floor(ms / 1000); return `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
+  setInterval(() => document.querySelectorAll('.tc').forEach(e => e.textContent = fmt(Date.now() - t0)), 1000);
+  const bars = Array.from(document.querySelectorAll('.vu span'));
+  const lv = bars.map(() => Math.random() * 60);
+  function meters() {
+    bars.forEach((b, i) => {
+      const target = 25 + Math.random() * 65 * (Math.random() < .08 ? 1.1 : .85);
+      lv[i] = Math.max(target, lv[i] * .82);
+      b.style.setProperty('--h', Math.min(100, lv[i]).toFixed(0) + '%');
+    });
+  }
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(meters, 110); else meters();
+
+  // ---------- última versão (GitHub Releases) ----------
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function md(text) {
+    // markdown simples: títulos, listas, negrito, código, links
+    const out = []; let inList = false;
+    for (const raw of text.split(/\r?\n/)) {
+      let l = esc(raw.trimEnd());
+      l = l.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
+           .replace(/\[(.+?)\]\((https?:[^)]+)\)/g, '<a href="$2">$1</a>');
+      if (/^\s*[-*] /.test(l)) { if (!inList) { out.push('<ul>'); inList = true; } out.push('<li>' + l.replace(/^\s*[-*] /, '') + '</li>'); continue; }
+      if (/^\s*\d+\. /.test(l)) { if (!inList) { out.push('<ul>'); inList = true; } out.push('<li>' + l.replace(/^\s*\d+\. /, '') + '</li>'); continue; }
+      if (inList) { out.push('</ul>'); inList = false; }
+      if (/^#{1,4} /.test(l)) out.push('<h4>' + l.replace(/^#{1,4} /, '') + '</h4>');
+      else if (/^---/.test(l)) out.push('<hr style="border:0;border-top:1px solid #262b36;margin:14px 0">');
+      else if (l.trim()) out.push('<p style="margin:6px 0">' + l + '</p>');
+    }
+    if (inList) out.push('</ul>');
+    return out.join('');
+  }
+  fetch('https://api.github.com/repos/tiadbelemitapevi/NDIRec/releases/latest')
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(rel => {
+      const v = rel.tag_name || '';
+      const asset = (rel.assets || []).find(a => a.name.endsWith('.zip'));
+      const date = rel.published_at ? new Date(rel.published_at).toLocaleDateString('pt-BR') : '';
+      document.getElementById('ver-badge').textContent = 'Versão ' + v.replace(/^v/, '');
+      if (asset) {
+        document.querySelectorAll('.dl-link').forEach(a => a.href = asset.browser_download_url);
+        const mb = (asset.size / 1048576).toFixed(0);
+        document.getElementById('dl-meta').textContent = `${v} · ${date} · ${mb} MB · Apple Silicon · macOS 13+`;
+      }
+      document.getElementById('rel-title').textContent = rel.name || v;
+      document.getElementById('rel-when').textContent = date ? 'Publicada em ' + date : '';
+      document.getElementById('rel-body').innerHTML = md((rel.body || '').split(/\n---\n/)[0]);
+    })
+    .catch(() => {
+      document.getElementById('rel-title').textContent = 'Veja as versões publicadas';
+      document.getElementById('rel-body').innerHTML = '<p>Não foi possível carregar a última versão agora. <a href="https://github.com/tiadbelemitapevi/NDIRec/releases">Abrir Releases no GitHub</a>.</p>';
+    });
+</script>
+</body>
+</html>

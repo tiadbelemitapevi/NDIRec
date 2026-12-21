@@ -1,0 +1,113 @@
+name: Compilar NDI Rec
+
+# Compila em um Mac Apple Silicon do GitHub:
+#  • a cada push na main  → gera o app para teste (aba Actions › Artifacts)
+#  • a cada tag vX.Y.Z    → publica a versão em Releases (app pronto + código)
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['docs/**', '**.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            V="0.0.0-dev.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Versão: $V"
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)" || true
+          swift --version
+
+      - name: Cache do NDI SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/ndi-cache
+          key: ndi-sdk-apple-v6
+
+      - name: Instalar NDI SDK for Apple
+        run: |
+          mkdir -p ~/ndi-cache
+          PKG=~/ndi-cache/Install_NDI_SDK_Apple.pkg
+          if [[ ! -s "$PKG" ]]; then
+            curl -fL --retry 3 -o "$PKG" "https://downloads.ndi.tv/SDK/NDI_SDK_Mac/Install_NDI_SDK_v6_Apple.pkg"
+          fi
+          sudo installer -pkg "$PKG" -target /
+          echo "--- conteúdo do SDK ---"
+          ls -la "/Library/NDI SDK for Apple" || true
+          find "/Library/NDI SDK for Apple" -maxdepth 3 \( -name '*.dylib' -o -iname '*record*' \) || true
+
+      - name: Cache do FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: build/vendor
+          key: ffmpeg-static-arm64-v1
+
+      - name: Compilar e montar o app
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./build_app.sh
+
+      - name: Conferir o app
+        run: |
+          APP="build/NDI Rec.app"
+          plutil -p "$APP/Contents/Info.plist" | grep -E 'CFBundleShortVersionString|CFBundleVersion'
+          echo "--- arquivos embutidos ---"
+          find "$APP/Contents" -maxdepth 3 -type f | sed 's|^| |'
+          test -f "$APP/Contents/Frameworks/libndi.dylib"
+          codesign --verify --deep --strict "$APP"
+
+      - name: Empacotar
+        id: pkg
+        run: |
+          cd build
+          NAME="NDI-Rec-${{ steps.ver.outputs.version }}-macOS-AppleSilicon.zip"
+          rm -f "$NAME"
+          ditto -c -k --keepParent "NDI Rec.app" "$NAME"
+          shasum -a 256 "$NAME" > "$NAME.sha256"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NDI-Rec-${{ steps.ver.outputs.version }}
+          path: |
+            build/NDI-Rec-*.zip
+            build/NDI-Rec-*.zip.sha256
+
+      - name: Notas da versão
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: ./scripts/release_notes.sh "${{ steps.ver.outputs.version }}" > build/release_notes.md
+
+      - name: Publicar versão
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: NDI Rec ${{ steps.ver.outputs.version }}
+          body_path: build/release_notes.md
+          files: |
+            build/NDI-Rec-*.zip
+            build/NDI-Rec-*.zip.sha256
