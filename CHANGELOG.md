@@ -2,6 +2,10 @@
 
 Todas as versões do NDI Rec. A mais recente fica no topo.
 
+## [1.0.2] — 2026-12-21
+
+- **Novo ícone:** play grafite com o ponto de gravação vermelho, sobre fundo claro no estilo dos apps nativos do macOS. Atualizado no app, na página e no controle pelo celular.
+
 ## [1.0.1] — 2026-12-21
 
 - **Ícone do app:** quatro telas de multiview, o botão de gravar e a barra de medidores de áudio. Aparece no Dock, no Finder e no Launchpad.

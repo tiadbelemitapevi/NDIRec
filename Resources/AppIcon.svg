@@ -1,104 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <!-- fundo grafite -->
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2c313d"/>
-      <stop offset="0.55" stop-color="#161920"/>
-      <stop offset="1" stop-color="#0a0b0f"/>
-    </linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="0.25" stop-color="#ffffff" stop-opacity="0.05"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
-      <feOffset dy="12"/>
-      <feComponentTransfer><feFuncA type="linear" slope="0.45"/></feComponentTransfer>
-      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-    <!-- telas (quadros do multiview) -->
-    <linearGradient id="t1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a6fb3"/><stop offset="1" stop-color="#1b2740"/></linearGradient>
-    <linearGradient id="t2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fa7a0"/><stop offset="1" stop-color="#14302f"/></linearGradient>
-    <linearGradient id="t3" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2a1d3d"/><stop offset="1" stop-color="#7a5bc4"/></linearGradient>
-    <linearGradient id="t4" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#3a2a14"/><stop offset="1" stop-color="#d0953f"/></linearGradient>
-    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.20"/>
-      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-    <!-- botão REC -->
-    <radialGradient id="rec" cx="0.42" cy="0.36" r="0.75">
-      <stop offset="0" stop-color="#ff8a7f"/>
-      <stop offset="0.45" stop-color="#ff3b30"/>
-      <stop offset="1" stop-color="#b3150c"/>
-    </radialGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#ff3b30" stop-opacity="0.55"/>
-      <stop offset="1" stop-color="#ff3b30" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="stage" cx="0.5" cy="0.42" r="0.6">
-      <stop offset="0" stop-color="#3b82f6" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#3b82f6" stop-opacity="0"/>
-    </radialGradient>
-    <clipPath id="squircle"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
-  </defs>
+<defs>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="14"/><feOffset dy="12"/>
+    <feComponentTransfer><feFuncA type="linear" slope="0.40"/></feComponentTransfer>
+    <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+  <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="18"/></filter>
+  <filter id="soft2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+  <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  <linearGradient id="rimL" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity="0.55"/><stop offset="0.2" stop-color="#fff" stop-opacity="0.08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </linearGradient>
 
-  <!-- corpo do ícone (grade padrão de ícones do macOS: 824 px dentro de 1024) -->
-  <g filter="url(#shadow)">
-    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
-  </g>
-  <g clip-path="url(#squircle)">
-    <!-- brilho suave de palco atrás das telas -->
-    <rect x="100" y="100" width="824" height="824" fill="url(#stage)"/>
+  <linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e2e4ea"/></linearGradient>
+  <linearGradient id="tri1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b515d"/><stop offset="1" stop-color="#121419"/></linearGradient>
+  <linearGradient id="gl1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.18"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <radialGradient id="red1" cx="0.42" cy="0.36" r="0.75"><stop offset="0" stop-color="#ff8a7f"/><stop offset="0.55" stop-color="#ff3b30"/><stop offset="1" stop-color="#b3120a"/></radialGradient>
+</defs>
+<g filter="url(#shadow)"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg1)"/></g>
+<g clip-path="url(#sq)">
 
-    <!-- 4 telas 16:9 do multiview -->
-    <g>
-      <rect x="196" y="250" width="300" height="200" rx="26" fill="url(#t1)"/>
-      <rect x="528" y="250" width="300" height="200" rx="26" fill="url(#t2)"/>
-      <rect x="196" y="482" width="300" height="200" rx="26" fill="url(#t3)"/>
-      <rect x="528" y="482" width="300" height="200" rx="26" fill="url(#t4)"/>
-      <!-- reflexo nas telas -->
-      <rect x="196" y="250" width="300" height="200" rx="26" fill="url(#gloss)"/>
-      <rect x="528" y="250" width="300" height="200" rx="26" fill="url(#gloss)"/>
-      <rect x="196" y="482" width="300" height="200" rx="26" fill="url(#gloss)"/>
-      <rect x="528" y="482" width="300" height="200" rx="26" fill="url(#gloss)"/>
-      <!-- tally vermelho: todas gravando -->
-      <circle cx="230" cy="284" r="10" fill="#ff3b30"/>
-      <circle cx="794" cy="284" r="10" fill="#ff3b30"/>
-      <circle cx="230" cy="648" r="10" fill="#ff3b30"/>
-      <circle cx="794" cy="648" r="10" fill="#ff3b30"/>
-    </g>
+  <path d="M400 318 Q400 292 423 305 L742 494 Q764 507 742 520 L423 708 Q400 721 400 695 Z" fill="#000" opacity="0.22" filter="url(#soft)" transform="translate(0 24)"/>
+  <path d="M400 318 Q400 292 423 305 L742 494 Q764 507 742 520 L423 708 Q400 721 400 695 Z" fill="url(#tri1)" stroke="url(#tri1)" stroke-width="44" stroke-linejoin="round"/>
+  <path d="M400 318 Q400 292 423 305 L742 494 Q764 507 742 520 L423 708 Q400 721 400 695 Z" fill="url(#gl1)" stroke="url(#gl1)" stroke-width="44" stroke-linejoin="round"/>
+  <circle cx="528" cy="512" r="104" fill="#ff3b30" opacity="0.35" filter="url(#soft2)"/>
+  <circle cx="528" cy="512" r="86" fill="url(#red1)"/>
+  <ellipse cx="510" cy="482" rx="40" ry="22" fill="#fff" opacity="0.30"/>
 
-    <!-- medidores de áudio (ponte de VU) -->
-    <g>
-      <rect x="296" y="730" width="40" height="120" rx="9" fill="#ffffff" opacity="0.07"/>
-      <rect x="296" y="796" width="40" height="54" rx="9" fill="#30d158"/>
-      <rect x="352" y="730" width="40" height="120" rx="9" fill="#ffffff" opacity="0.07"/>
-      <rect x="352" y="772" width="40" height="78" rx="9" fill="#30d158"/>
-      <rect x="408" y="730" width="40" height="120" rx="9" fill="#ffffff" opacity="0.07"/>
-      <rect x="408" y="752" width="40" height="98" rx="9" fill="#30d158"/>
-      <rect x="408" y="752" width="40" height="20" rx="9" fill="#ffd60a"/>
-      <rect x="464" y="730" width="40" height="120" rx="9" fill="#ffffff" opacity="0.07"/>
-      <rect x="464" y="784" width="40" height="66" rx="9" fill="#30d158"/>
-      <rect x="520" y="730" width="40" height="120" rx="9" fill="#ffffff" opacity="0.07"/>
-      <rect x="520" y="762" width="40" height="88" rx="9" fill="#30d158"/>
-      <rect x="576" y="730" width="40" height="120" rx="9" fill="#ffffff" opacity="0.07"/>
-      <rect x="576" y="746" width="40" height="104" rx="9" fill="#30d158"/>
-      <rect x="576" y="746" width="40" height="20" rx="9" fill="#ffd60a"/>
-      <rect x="632" y="730" width="40" height="120" rx="9" fill="#ffffff" opacity="0.07"/>
-      <rect x="632" y="778" width="40" height="72" rx="9" fill="#30d158"/>
-      <rect x="688" y="730" width="40" height="120" rx="9" fill="#ffffff" opacity="0.07"/>
-      <rect x="688" y="804" width="40" height="46" rx="9" fill="#30d158"/>
-    </g>
-
-    <!-- botão REC central -->
-    <circle cx="512" cy="466" r="230" fill="url(#glow)"/>
-    <circle cx="512" cy="466" r="148" fill="#0b0c10"/>
-    <circle cx="512" cy="466" r="128" fill="#ffffff" opacity="0.92"/>
-    <circle cx="512" cy="466" r="108" fill="url(#rec)"/>
-    <ellipse cx="482" cy="424" rx="46" ry="28" fill="#ffffff" opacity="0.28"/>
-
-    <!-- borda luminosa do topo -->
-    <rect x="101" y="101" width="822" height="822" rx="185" fill="none" stroke="url(#rim)" stroke-width="3"/>
-  </g>
+<rect x="101" y="101" width="822" height="822" rx="185" fill="none" stroke="url(#rimL)" stroke-width="3"/>
+</g>
 </svg>
