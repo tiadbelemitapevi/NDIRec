@@ -80,6 +80,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources/ndi"
 cp "$BIN_DIR/NDIRec" "$APP/Contents/MacOS/NDIRec"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# ícone do app (Resources/AppIcon.iconset → AppIcon.icns)
+if [[ -d Resources/AppIcon.iconset ]]; then
+  iconutil -c icns Resources/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+fi
 # versão (ex.: VERSION=1.2.0 ./build_app.sh — a compilação automática usa a tag do GitHub)
 if [[ -n "${VERSION:-}" ]]; then
   plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"

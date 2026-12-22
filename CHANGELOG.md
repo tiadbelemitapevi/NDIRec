@@ -2,6 +2,11 @@
 
 Todas as versões do NDI Rec. A mais recente fica no topo.
 
+## [1.0.1] — 2026-12-21
+
+- **Ícone do app:** quatro telas de multiview, o botão de gravar e a barra de medidores de áudio. Aparece no Dock, no Finder e no Launchpad.
+- Ícone também no controle pelo celular: dá para adicionar à tela de início do iPhone ou Android como se fosse um app.
+
 ## [1.0.0] — 2026-12-21
 
 Primeira versão pública.

@@ -1,6 +1,8 @@
 <div align="center">
 
-# ● NDI Rec
+<img src="docs/icon-256.png" width="128" alt="Ícone do NDI Rec">
+
+# NDI Rec
 
 **Gravador multicâmera NDI® para Mac com Apple Silicon**
 

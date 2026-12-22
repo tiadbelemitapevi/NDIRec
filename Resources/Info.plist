@@ -12,6 +12,8 @@
     <string>NDI Rec</string>
     <key>CFBundleDisplayName</key>
     <string>NDI Rec</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
