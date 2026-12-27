@@ -81,13 +81,24 @@ final class AppModel: ObservableObject {
     private var booted = false
     private var activity: NSObjectProtocol?
     private var loggedCritical = Set<String>()
-    private var cpuHighSeconds = 0
     private var dropTrack: [UUID: (count: Int, changedAt: Date)] = [:]
+    /// Espera antes de mostrar um aviso: só aparece se o problema durar esse tempo.
+    private var alertSince: [String: Date] = [:]
+    private var alertLastSeen: [String: (at: Date, item: AlertItem)] = [:]
+    static let alertDelayCritical: TimeInterval = 5
+    static let alertDelayWarning: TimeInterval = 8
+    /// Depois de sumir, o aviso fica mais 3 s (não pisca quando a condição vai e volta).
+    static let alertGrace: TimeInterval = 3
+
+    /// Mensagem única mostrada ao abrir (ex.: configuração recuperada de uma cópia de segurança).
+    @Published var configNotice: String?
+    var configFolder: URL { ConfigStore.folder }
 
     var stats: GlobalStats { statsStore.stats }
 
     init() {
         config = store.load() ?? AppConfig.makeDefault()
+        configNotice = store.loadNote
     }
 
     // MARK: Inicialização
@@ -243,6 +254,7 @@ final class AppModel: ObservableObject {
 
     func applyPreset(_ p: LayoutPreset) {
         var spans: [(Int, Int)] = []
+        config.autoColumns = false
         switch p {
         case .g2x2: config.columns = 2
         case .g3x3: config.columns = 3
@@ -263,7 +275,12 @@ final class AppModel: ObservableObject {
     }
 
     func setColumns(_ n: Int) {
-        config.columns = min(6, max(1, n))
+        if n <= 0 {
+            config.autoColumns = true
+        } else {
+            config.autoColumns = false
+            config.columns = min(6, max(1, n))
+        }
         save()
     }
 
@@ -279,6 +296,7 @@ final class AppModel: ObservableObject {
         n.slots = config.slots
         n.immersive = config.immersive
         n.columns = config.columns
+        n.autoColumns = config.autoColumns
         config = n
         save()
         engines.forEach { $0.setPreviewOptions(maxFps: config.previewMaxFps, smooth: config.smoothPreview) }
@@ -290,6 +308,57 @@ final class AppModel: ObservableObject {
                 self.finder.start(groups: self.config.ndiGroups, extraIPs: self.config.ndiExtraIPs)
             }
         }
+    }
+
+    // MARK: Configurações (exportar / importar)
+
+    func exportConfig(to url: URL) throws {
+        try store.export(config, to: url)
+        EventLog.write("Configurações exportadas para \(url.path)")
+    }
+
+    /// Substitui toda a configuração por um arquivo exportado. Retorna mensagem de erro (ou nil).
+    func importConfig(from url: URL) -> String? {
+        guard recordingCount == 0 && !rehearsal.isActive else { return "Pare as gravações antes de importar." }
+        guard let c = store.read(url) else { return "Este arquivo não é uma configuração do NDI Rec." }
+        store.backupNow()
+        if let m = monitoredSlot { toggleMonitor(m) }
+        engines.forEach { $0.shutdown() }
+        let ndiChanged = c.ndiGroups != config.ndiGroups || c.ndiExtraIPs != config.ndiExtraIPs
+        config = c
+        engines = config.slots.map { makeEngine($0) }
+        if runtimeOK { engines.forEach { $0.start() } }
+        if ndiChanged && runtimeOK {
+            finder.stop()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self else { return }
+                self.finder.start(groups: self.config.ndiGroups, extraIPs: self.config.ndiExtraIPs)
+            }
+        }
+        refreshRecordingCount()
+        restartWeb()
+        save()
+        EventLog.write("Configurações importadas de \(url.path)")
+        return nil
+    }
+
+    private func debounceAlerts(_ raw: [AlertItem], now: Date) -> [AlertItem] {
+        for a in raw {
+            if alertSince[a.key] == nil { alertSince[a.key] = now }
+            alertLastSeen[a.key] = (now, a)
+        }
+        for (k, v) in alertLastSeen where now.timeIntervalSince(v.at) > Self.alertGrace {
+            alertLastSeen[k] = nil
+            alertSince[k] = nil
+        }
+        return alertLastSeen
+            .compactMap { (k, v) -> (Date, AlertItem)? in
+                guard let since = alertSince[k] else { return nil }
+                let delay = v.item.critical ? Self.alertDelayCritical : Self.alertDelayWarning
+                return now.timeIntervalSince(since) >= delay ? (since, v.item) : nil
+            }
+            .sorted { $0.0 == $1.0 ? $0.1.key < $1.1.key : $0.0 < $1.0 }
+            .map(\.1)
     }
 
     // MARK: Monitoração de áudio
@@ -689,9 +758,7 @@ final class AppModel: ObservableObject {
                                     text: "\(prefix)Carga H.264/HEVC ≈ \(Int(s.h26xLoad * 100))% da capacidade estimada — risco de perder quadros",
                                     critical: recording && s.h26xLoad > 1.3))
         }
-        // CPU: só avisa se ficar alta por 5 s seguidos (picos rápidos não contam)
-        cpuHighSeconds = s.systemCPU > 90 ? cpuHighSeconds + 1 : 0
-        if cpuHighSeconds >= 5 {
+        if s.systemCPU > 90 {
             alerts.append(AlertItem(key: "cpu", text: "CPU do Mac em \(Int(s.systemCPU))% há alguns segundos",
                                     critical: recording && s.systemCPU > 97))
         }
@@ -714,41 +781,121 @@ final class AppModel: ObservableObject {
             } else {
                 dropTrack[e.id] = nil
             }
-            if e.isRecording && !e.config.format.isNative && !e.rt.receiving {
+            if e.isRecording && !e.config.format.isNative && !e.rt.signal.showsPicture {
                 alerts.append(AlertItem(key: "nosignal:\(e.id)", text: "\(e.config.name): gravando sem sinal", critical: true))
             }
             if e.isRecording, let err = e.lastError, !err.hasPrefix("Aviso") {
                 alerts.append(AlertItem(key: "err:\(e.id):\(err)", text: "\(e.config.name): \(err)", critical: true))
             }
         }
-        s.alerts = alerts
+        s.alerts = alerts      // o ensaio registra tudo, sem espera
         if case .recording = rehearsal.phase { rehearsal.noteStats(s) }
-        let critKeys = Set(alerts.filter(\.critical).map(\.key))
-        for a in alerts where a.critical && !loggedCritical.contains(a.key) { EventLog.write("ALERTA: \(a.text)") }
+        // Só mostra o que dura: crítico após 5 s, atenção após 8 s; some 3 s depois de resolver.
+        let shown = debounceAlerts(alerts, now: nowDate)
+        s.alerts = shown
+        let critKeys = Set(shown.filter(\.critical).map(\.key))
+        for a in shown where a.critical && !loggedCritical.contains(a.key) { EventLog.write("ALERTA: \(a.text)") }
         loggedCritical = critKeys
-        statsStore.prune(active: Set(alerts.map(\.key)))
+        statsStore.prune(active: Set(shown.map(\.key)))
         if s != statsStore.stats { statsStore.stats = s }
     }
 }
 
 // MARK: - Persistência
 
+/// Configurações em ~/Library/Application Support/NDIRec — pasta do usuário, fora do app:
+/// reinstalar ou atualizar o NDI Rec não apaga nada. Guarda também cópias de segurança.
 final class ConfigStore {
-    private var url: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("NDIRec", isDirectory: true)
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base.appendingPathComponent("config.json")
+    static let folder: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("NDIRec", isDirectory: true)
+    private var url: URL { Self.folder.appendingPathComponent("config.json") }
+    private var backupsFolder: URL { Self.folder.appendingPathComponent("Backups", isDirectory: true) }
+    private let maxBackups = 30
+    private var backedUpThisLaunch = false
+    /// Preenchido quando a configuração precisou ser recuperada.
+    private(set) var loadNote: String?
+
+    private func encode(_ c: AppConfig) -> Data? {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? enc.encode(c)
+    }
+
+    private func decode(_ d: Data) -> AppConfig? {
+        try? JSONDecoder().decode(AppConfig.self, from: d)
+    }
+
+    func read(_ file: URL) -> AppConfig? {
+        guard let d = try? Data(contentsOf: file) else { return nil }
+        return decode(d)
     }
 
     func load() -> AppConfig? {
-        guard let d = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(AppConfig.self, from: d)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        if let d = try? Data(contentsOf: url) {
+            if let c = decode(d) {
+                backup(d)          // uma cópia por abertura do app
+                return c
+            }
+            // Arquivo existe mas não pôde ser lido: guarda para análise e nunca sobrescreve sem cópia.
+            let bad = Self.folder.appendingPathComponent("config ilegível \(FileNaming.stamp(Date())).json")
+            try? fm.copyItem(at: url, to: bad)
+            EventLog.write("Configuração ilegível guardada em \(bad.path)")
+            for b in backups() {
+                if let c = read(b) {
+                    loadNote = "O arquivo de configurações estava danificado. Recuperei a cópia de segurança de \(b.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "config ", with: ""))."
+                    EventLog.write("Configuração recuperada de \(b.path)")
+                    return c
+                }
+            }
+            loadNote = "O arquivo de configurações estava danificado e não havia cópia de segurança. Comecei com a configuração padrão (o arquivo antigo foi guardado na pasta de configurações)."
+            return nil
+        }
+        // Sem config.json (apagado?): usa a cópia de segurança mais recente, se houver.
+        for b in backups() {
+            if let c = read(b) {
+                loadNote = "Configurações restauradas da cópia de segurança mais recente."
+                EventLog.write("config.json ausente — restaurado de \(b.path)")
+                return c
+            }
+        }
+        return nil
     }
 
     func save(_ c: AppConfig) {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let d = try? enc.encode(c) { try? d.write(to: url, options: .atomic) }
+        guard let d = encode(c) else { return }
+        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        try? d.write(to: url, options: .atomic)
+    }
+
+    func export(_ c: AppConfig, to file: URL) throws {
+        guard let d = encode(c) else { throw RecError.msg("Não foi possível gerar o arquivo.") }
+        try d.write(to: file, options: .atomic)
+    }
+
+    /// Cópia imediata do config atual (ex.: antes de importar outro).
+    func backupNow() {
+        backedUpThisLaunch = false
+        if let d = try? Data(contentsOf: url) { backup(d) }
+    }
+
+    /// Cópias em Backups/, mais recentes primeiro (o nome contém data e hora).
+    func backups() -> [URL] {
+        let items = (try? FileManager.default.contentsOfDirectory(at: backupsFolder, includingPropertiesForKeys: nil)) ?? []
+        return items.filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    private func backup(_ data: Data) {
+        guard !backedUpThisLaunch else { return }
+        backedUpThisLaunch = true
+        let fm = FileManager.default
+        try? fm.createDirectory(at: backupsFolder, withIntermediateDirectories: true)
+        let existing = backups()
+        if let last = existing.first, let ld = try? Data(contentsOf: last), ld == data { return }
+        let dst = backupsFolder.appendingPathComponent("config \(FileNaming.stamp(Date())).json")
+        try? data.write(to: dst, options: .atomic)
+        for old in backups().dropFirst(maxBackups) { try? fm.removeItem(at: old) }
     }
 }

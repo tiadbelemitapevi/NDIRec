@@ -19,9 +19,18 @@ struct VideoInfo: Equatable {
 }
 
 /// Estado de status vindo da thread de recepção (publicado só quando muda).
+/// Situação da imagem de um quadro.
+/// "Parada" = a fonte continua conectada mas não mandou quadro novo (ex.: tela de PC estática,
+/// que o NDI só envia quando muda). Nesse caso o último quadro continua na tela, sem aviso de "sem sinal".
+enum SignalState: Equatable {
+    case none, connecting, live, frozen
+    var showsPicture: Bool { self == .live || self == .frozen }
+}
+
 struct SlotRuntimeState: Equatable {
     var connected = false
-    var receiving = false
+    var receiving = false          // chegou quadro no último segundo
+    var signal: SignalState = .none
     var video = VideoInfo()
     var audioChannels = 0
     var audioRate = 0
@@ -363,7 +372,18 @@ final class SlotEngine: ObservableObject, Identifiable {
             lastStatus = now
             var s = SlotRuntimeState()
             s.connected = connected
-            s.receiving = now - lastVideoAt < 1.0
+            let since = now - lastVideoAt
+            s.receiving = lastVideoAt > 0 && since < 1.0
+            if lastVideoAt == 0 {
+                s.signal = connected ? .connecting : .none
+            } else if since < 1.0 {
+                s.signal = .live
+            } else if connected || since < 6.0 {
+                // conectada sem quadros novos (imagem estática) ou queda curta: mantém o último quadro
+                s.signal = .frozen
+            } else {
+                s.signal = .none
+            }
             s.video = videoInfo
             s.audioChannels = audioFormat?.channels ?? 0
             s.audioRate = audioFormat?.rate ?? 0

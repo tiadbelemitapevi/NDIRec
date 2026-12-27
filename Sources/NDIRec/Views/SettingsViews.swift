@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import AppKit
 
 struct FolderField: View {
@@ -202,6 +203,33 @@ struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State var draft: AppConfig
+    @State private var configMessage: String?
+
+    /// Exporta o que está salvo (as mudanças desta janela só entram ao clicar em Salvar).
+    private func exportConfig() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "NDI Rec configurações \(FileNaming.day(Date())).json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try model.exportConfig(to: url)
+            configMessage = "Exportado para \(url.lastPathComponent)."
+        } catch {
+            configMessage = "Não foi possível exportar: \(error.localizedDescription)"
+        }
+    }
+
+    private func importConfig() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if let err = model.importConfig(from: url) {
+            configMessage = err
+        } else {
+            dismiss()      // fecha sem salvar o rascunho antigo por cima do importado
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -282,6 +310,21 @@ struct SettingsView: View {
                             .font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button("Abrir pasta") { EventLog.openFolder() }
+                    }
+                }
+
+                Section("Configurações salvas") {
+                    Text("Ficam em \(model.configFolder.path.replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~")), fora do app: atualizar ou reinstalar o NDI Rec não apaga nada. Uma cópia de segurança é guardada a cada abertura (até 30). Se usar um desinstalador como o AppCleaner, desmarque essa pasta.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Abrir pasta") { NSWorkspace.shared.open(model.configFolder) }
+                        Button("Exportar…") { exportConfig() }
+                        Button("Importar…") { importConfig() }
+                            .disabled(model.recordingCount > 0)
+                        Spacer()
+                    }
+                    if let configMessage {
+                        Text(configMessage).font(.caption).foregroundStyle(.secondary)
                     }
                 }
 

@@ -100,7 +100,7 @@ struct SlotTileView: View {
     var body: some View {
         ZStack {
             PreviewLayerView(sink: engine.preview)
-            if !engine.rt.receiving { placeholder }
+            if !engine.rt.signal.showsPicture { placeholder }
         }
         .overlay(alignment: .topLeading) { nameLabel.padding(5) }
         .overlay(alignment: .topTrailing) { badges.padding(5) }
@@ -148,7 +148,8 @@ struct SlotTileView: View {
                 sourceMenu(title: "Escolher fonte NDI")
             } else {
                 Image(systemName: "antenna.radiowaves.left.and.right.slash").font(.system(size: 22))
-                Text(engine.rt.unsupported ?? "Sem sinal").font(.system(size: 12, weight: .semibold))
+                Text(engine.rt.unsupported ?? (engine.rt.signal == .connecting ? "Conectando…" : "Sem sinal"))
+                    .font(.system(size: 12, weight: .semibold))
                 Text(c.sourceName).font(.system(size: 10)).lineLimit(1)
                 sourceMenu(title: "Trocar fonte")
             }
@@ -251,10 +252,12 @@ struct SlotTileView: View {
 
     private var infoLine: String {
         var parts = [engine.rt.video.description]
-        if !engine.rt.fullBandwidth && engine.rt.receiving { parts.append("proxy") }
+        let picture = engine.rt.signal.showsPicture
+        if engine.rt.signal == .frozen { parts.append("imagem parada") }
+        if !engine.rt.fullBandwidth && picture { parts.append("proxy") }
         if engine.rt.audioChannels > 0 {
             parts.append("\(engine.rt.audioChannels) canais \(engine.rt.audioRate / 1000) kHz")
-        } else if engine.rt.receiving {
+        } else if picture {
             parts.append("sem áudio")
         }
         if let hw = engine.rt.encoderHW, engine.isRecording { parts.append(hw ? "encoder HW" : "encoder SW") }

@@ -27,7 +27,7 @@ struct ContentView: View {
                 grid.ignoresSafeArea()
                 VStack(spacing: 0) {
                     topBar.onHover { win.pointerInBars = $0 }
-                    AlertsView(store: model.statsStore, criticalOnly: false)
+                    AlertsView(store: model.statsStore, criticalOnly: false).padding(.top, 6)
                     Spacer(minLength: 0)
                     BottomBarView(stats: model.statsStore).onHover { win.pointerInBars = $0 }
                 }
@@ -42,8 +42,10 @@ struct ContentView: View {
             } else {
                 VStack(spacing: 0) {
                     topBar
-                    AlertsView(store: model.statsStore, criticalOnly: false)
                     grid.padding(2)
+                        .overlay(alignment: .top) {
+                            AlertsView(store: model.statsStore, criticalOnly: false).padding(.top, 6)
+                        }
                     BottomBarView(stats: model.statsStore)
                 }
                 .ignoresSafeArea()
@@ -74,6 +76,12 @@ struct ContentView: View {
             Button("Cancelar", role: .cancel) {}
         } message: {
             Text("Pela previsão, um dos discos enche em \(formatHoursMinutes(model.forecastMinRemaining)). Deseja iniciar todas as gravações?")
+        }
+        .alert("Configurações", isPresented: Binding(get: { model.configNotice != nil },
+                                                     set: { if !$0 { model.configNotice = nil } })) {
+            Button("OK", role: .cancel) { model.configNotice = nil }
+        } message: {
+            Text(model.configNotice ?? "")
         }
         .alert("Parar todas as gravações?", isPresented: $confirmStopAll) {
             Button("Parar todas", role: .destructive) { model.stopAll() }
@@ -189,8 +197,9 @@ struct ContentView: View {
                 }
             }
             Section("Colunas da grade") {
-                Picker("Colunas", selection: Binding(get: { model.config.columns },
+                Picker("Colunas", selection: Binding(get: { model.config.autoColumns ? 0 : model.config.columns },
                                                      set: { model.setColumns($0) })) {
+                    Text("Automático (ocupa o máximo da tela)").tag(0)
                     ForEach(1...6, id: \.self) { n in Text(n == 1 ? "1 coluna" : "\(n) colunas").tag(n) }
                 }
                 .pickerStyle(.inline)
@@ -212,7 +221,7 @@ struct ContentView: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "square.grid.3x3")
-                if showLabel { Text("Layout · \(model.config.columns) col.") }
+                if showLabel { Text(model.config.autoColumns ? "Layout · auto" : "Layout · \(model.config.columns) col.") }
             }
             .font(.system(size: 12, weight: .semibold))
         }
@@ -235,36 +244,25 @@ struct AlertsView: View {
 
     var body: some View {
         let items = store.visibleAlerts.filter { !criticalOnly || $0.critical }
-        VStack(spacing: criticalOnly ? 4 : 0) {
+        VStack(spacing: 4) {
             if !criticalOnly && !model.runtimeOK {
-                banner(text: model.runtimeMessage, critical: true, onClose: nil)
+                card(text: model.runtimeMessage, critical: true, onClose: nil)
             }
             ForEach(items) { a in
-                if criticalOnly {
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.octagon.fill")
-                        Text(a.text).font(.system(size: 12, weight: .semibold))
-                        closeButton { store.dismiss(a) }
-                    }
-                    .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
-                    .background(Capsule().fill(Color.red.opacity(0.9)))
-                    .foregroundStyle(Color.white)
-                } else {
-                    banner(text: a.text, critical: a.critical) { store.dismiss(a) }
-                }
+                card(text: a.text, critical: a.critical) { store.dismiss(a) }
             }
             if !criticalOnly && items.count > 1 {
-                HStack {
-                    Spacer()
-                    Button("Fechar todos os avisos (\(items.count))") { store.dismissAll() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.85))
-                        .padding(.horizontal, 12).padding(.vertical, 3)
-                }
-                .background(Color.black.opacity(0.55))
+                Button("Fechar todos os avisos (\(items.count))") { store.dismissAll() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 10).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.black.opacity(0.7)))
             }
         }
+        .frame(maxWidth: 760)
+        .padding(.horizontal, 12)
+        .animation(.easeInOut(duration: 0.2), value: items)
     }
 
     private func closeButton(_ action: @escaping () -> Void) -> some View {
@@ -279,16 +277,20 @@ struct AlertsView: View {
         .help("Fechar este aviso (volta se ficar mais grave)")
     }
 
-    private func banner(text: String, critical: Bool, onClose: (() -> Void)?) -> some View {
-        HStack {
+    /// Cartão flutuante: fica por cima da imagem, sem empurrar nem redimensionar os quadros.
+    private func card(text: String, critical: Bool, onClose: (() -> Void)?) -> some View {
+        HStack(spacing: 8) {
             Image(systemName: critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
             Text(text).font(.system(size: 12, weight: .medium)).lineLimit(2)
-            Spacer()
+            Spacer(minLength: 4)
             if let onClose { closeButton(onClose) }
         }
-        .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 4)
-        .background(critical ? Color.red.opacity(0.85) : Color.orange.opacity(0.85))
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8)
+            .fill(critical ? Color.red.opacity(0.92) : Color.orange.opacity(0.92)))
+        .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
         .foregroundStyle(Color.white)
+        .transition(.opacity)
     }
 }
 
@@ -380,7 +382,8 @@ struct MultiviewGrid: View {
             let frames: [UUID: CGRect] = (focused != nil && slots.count == 1)
                 ? [slots[0].id: CGRect(origin: .zero, size: geo.size)]
                 : GridLayout.place(items: slots.map { (id: $0.id, w: $0.spanW, h: $0.spanH) },
-                                   columns: model.config.columns, size: geo.size, gap: 2)
+                                   columns: model.config.autoColumns ? 0 : model.config.columns,
+                                   size: geo.size, gap: 2)
             ZStack(alignment: .topLeading) {
                 ForEach(slots) { s in
                     if let f = frames[s.id], let e = model.engine(s.id) {

@@ -141,25 +141,25 @@ struct SlotConfig: Codable, Identifiable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = SlotConfig(name: "Slot")
-        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? d.name
-        sourceName = try c.decodeIfPresent(String.self, forKey: .sourceName) ?? d.sourceName
-        mode = try c.decodeIfPresent(SlotMode.self, forKey: .mode) ?? d.mode
-        preview = try c.decodeIfPresent(PreviewQuality.self, forKey: .preview) ?? d.preview
-        format = try c.decodeIfPresent(RecordFormat.self, forKey: .format) ?? d.format
-        bitrateMbps = try c.decodeIfPresent(Double.self, forKey: .bitrateMbps) ?? d.bitrateMbps
-        container = try c.decodeIfPresent(ContainerType.self, forKey: .container) ?? d.container
-        recordAudio = try c.decodeIfPresent(Bool.self, forKey: .recordAudio) ?? d.recordAudio
-        audioLayout = try c.decodeIfPresent(AudioLayoutMode.self, forKey: .audioLayout) ?? d.audioLayout
-        audioCodec = try c.decodeIfPresent(AudioCodecChoice.self, forKey: .audioCodec) ?? d.audioCodec
-        wavPerChannel = try c.decodeIfPresent(Bool.self, forKey: .wavPerChannel) ?? d.wavPerChannel
-        audioChannels = try c.decodeIfPresent(String.self, forKey: .audioChannels) ?? d.audioChannels
-        destinationMode = try c.decodeIfPresent(DestinationMode.self, forKey: .destinationMode) ?? d.destinationMode
-        customPrimary = try c.decodeIfPresent(String.self, forKey: .customPrimary) ?? d.customPrimary
-        customSecondary = try c.decodeIfPresent(String.self, forKey: .customSecondary) ?? d.customSecondary
-        spanW = try c.decodeIfPresent(Int.self, forKey: .spanW) ?? d.spanW
-        spanH = try c.decodeIfPresent(Int.self, forKey: .spanH) ?? d.spanH
-        visible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? d.visible
+        id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? d.name
+        sourceName = (try? c.decodeIfPresent(String.self, forKey: .sourceName)) ?? d.sourceName
+        mode = (try? c.decodeIfPresent(SlotMode.self, forKey: .mode)) ?? d.mode
+        preview = (try? c.decodeIfPresent(PreviewQuality.self, forKey: .preview)) ?? d.preview
+        format = (try? c.decodeIfPresent(RecordFormat.self, forKey: .format)) ?? d.format
+        bitrateMbps = (try? c.decodeIfPresent(Double.self, forKey: .bitrateMbps)) ?? d.bitrateMbps
+        container = (try? c.decodeIfPresent(ContainerType.self, forKey: .container)) ?? d.container
+        recordAudio = (try? c.decodeIfPresent(Bool.self, forKey: .recordAudio)) ?? d.recordAudio
+        audioLayout = (try? c.decodeIfPresent(AudioLayoutMode.self, forKey: .audioLayout)) ?? d.audioLayout
+        audioCodec = (try? c.decodeIfPresent(AudioCodecChoice.self, forKey: .audioCodec)) ?? d.audioCodec
+        wavPerChannel = (try? c.decodeIfPresent(Bool.self, forKey: .wavPerChannel)) ?? d.wavPerChannel
+        audioChannels = (try? c.decodeIfPresent(String.self, forKey: .audioChannels)) ?? d.audioChannels
+        destinationMode = (try? c.decodeIfPresent(DestinationMode.self, forKey: .destinationMode)) ?? d.destinationMode
+        customPrimary = (try? c.decodeIfPresent(String.self, forKey: .customPrimary)) ?? d.customPrimary
+        customSecondary = (try? c.decodeIfPresent(String.self, forKey: .customSecondary)) ?? d.customSecondary
+        spanW = (try? c.decodeIfPresent(Int.self, forKey: .spanW)) ?? d.spanW
+        spanH = (try? c.decodeIfPresent(Int.self, forKey: .spanH)) ?? d.spanH
+        visible = (try? c.decodeIfPresent(Bool.self, forKey: .visible)) ?? d.visible
     }
 
     /// Contêiner efetivo (ProRes e NDI nativo sempre em .mov).
@@ -175,9 +175,17 @@ struct SlotConfig: Codable, Identifiable, Equatable {
 
 // MARK: - Configuração geral
 
+/// Lê um item de lista sem falhar a lista inteira se um item estiver com problema.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
 struct AppConfig: Codable {
     var slots: [SlotConfig] = []
     var columns: Int = 4
+    /// Escolhe sozinho colunas/linhas para os quadros ocuparem o máximo da janela (sem distorcer)
+    var autoColumns: Bool = true
     var primaryPath: String = ""
     var secondaryPath: String = ""
     var folderLayout: FolderLayout = .single
@@ -211,28 +219,34 @@ struct AppConfig: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppConfig()
-        slots = try c.decodeIfPresent([SlotConfig].self, forKey: .slots) ?? d.slots
-        columns = try c.decodeIfPresent(Int.self, forKey: .columns) ?? d.columns
-        primaryPath = try c.decodeIfPresent(String.self, forKey: .primaryPath) ?? d.primaryPath
-        secondaryPath = try c.decodeIfPresent(String.self, forKey: .secondaryPath) ?? d.secondaryPath
-        folderLayout = try c.decodeIfPresent(FolderLayout.self, forKey: .folderLayout) ?? d.folderLayout
-        segmentMinutes = try c.decodeIfPresent(Int.self, forKey: .segmentMinutes) ?? d.segmentMinutes
-        webEnabled = try c.decodeIfPresent(Bool.self, forKey: .webEnabled) ?? d.webEnabled
-        webPort = try c.decodeIfPresent(Int.self, forKey: .webPort) ?? d.webPort
-        webPIN = try c.decodeIfPresent(String.self, forKey: .webPIN) ?? d.webPIN
-        ndiRecordPath = try c.decodeIfPresent(String.self, forKey: .ndiRecordPath) ?? d.ndiRecordPath
-        ndiGroups = try c.decodeIfPresent(String.self, forKey: .ndiGroups) ?? d.ndiGroups
-        ndiExtraIPs = try c.decodeIfPresent(String.self, forKey: .ndiExtraIPs) ?? d.ndiExtraIPs
-        previewMaxFps = try c.decodeIfPresent(Int.self, forKey: .previewMaxFps) ?? d.previewMaxFps
-        smoothPreview = try c.decodeIfPresent(Bool.self, forKey: .smoothPreview) ?? d.smoothPreview
-        immersive = try c.decodeIfPresent(Bool.self, forKey: .immersive) ?? d.immersive
-        alwaysShowTileInfo = try c.decodeIfPresent(Bool.self, forKey: .alwaysShowTileInfo) ?? d.alwaysShowTileInfo
-        autoConvertNative = try c.decodeIfPresent(Bool.self, forKey: .autoConvertNative) ?? d.autoConvertNative
-        convertFormat = try c.decodeIfPresent(RecordFormat.self, forKey: .convertFormat) ?? d.convertFormat
-        deleteNativeAfterConvert = try c.decodeIfPresent(Bool.self, forKey: .deleteNativeAfterConvert) ?? d.deleteNativeAfterConvert
-        convertWhileRecording = try c.decodeIfPresent(Bool.self, forKey: .convertWhileRecording) ?? d.convertWhileRecording
-        rehearsalSeconds = try c.decodeIfPresent(Int.self, forKey: .rehearsalSeconds) ?? d.rehearsalSeconds
-        rehearsalDeleteAfter = try c.decodeIfPresent(Bool.self, forKey: .rehearsalDeleteAfter) ?? d.rehearsalDeleteAfter
+        // um slot com problema não derruba os outros
+        if let arr = try? c.decodeIfPresent([Lossy<SlotConfig>].self, forKey: .slots) {
+            slots = arr.compactMap(\.value)
+        } else {
+            slots = d.slots
+        }
+        columns = min(6, max(1, (try? c.decodeIfPresent(Int.self, forKey: .columns)) ?? d.columns))
+        autoColumns = (try? c.decodeIfPresent(Bool.self, forKey: .autoColumns)) ?? d.autoColumns
+        primaryPath = (try? c.decodeIfPresent(String.self, forKey: .primaryPath)) ?? d.primaryPath
+        secondaryPath = (try? c.decodeIfPresent(String.self, forKey: .secondaryPath)) ?? d.secondaryPath
+        folderLayout = (try? c.decodeIfPresent(FolderLayout.self, forKey: .folderLayout)) ?? d.folderLayout
+        segmentMinutes = (try? c.decodeIfPresent(Int.self, forKey: .segmentMinutes)) ?? d.segmentMinutes
+        webEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .webEnabled)) ?? d.webEnabled
+        webPort = (try? c.decodeIfPresent(Int.self, forKey: .webPort)) ?? d.webPort
+        webPIN = (try? c.decodeIfPresent(String.self, forKey: .webPIN)) ?? d.webPIN
+        ndiRecordPath = (try? c.decodeIfPresent(String.self, forKey: .ndiRecordPath)) ?? d.ndiRecordPath
+        ndiGroups = (try? c.decodeIfPresent(String.self, forKey: .ndiGroups)) ?? d.ndiGroups
+        ndiExtraIPs = (try? c.decodeIfPresent(String.self, forKey: .ndiExtraIPs)) ?? d.ndiExtraIPs
+        previewMaxFps = (try? c.decodeIfPresent(Int.self, forKey: .previewMaxFps)) ?? d.previewMaxFps
+        smoothPreview = (try? c.decodeIfPresent(Bool.self, forKey: .smoothPreview)) ?? d.smoothPreview
+        immersive = (try? c.decodeIfPresent(Bool.self, forKey: .immersive)) ?? d.immersive
+        alwaysShowTileInfo = (try? c.decodeIfPresent(Bool.self, forKey: .alwaysShowTileInfo)) ?? d.alwaysShowTileInfo
+        autoConvertNative = (try? c.decodeIfPresent(Bool.self, forKey: .autoConvertNative)) ?? d.autoConvertNative
+        convertFormat = (try? c.decodeIfPresent(RecordFormat.self, forKey: .convertFormat)) ?? d.convertFormat
+        deleteNativeAfterConvert = (try? c.decodeIfPresent(Bool.self, forKey: .deleteNativeAfterConvert)) ?? d.deleteNativeAfterConvert
+        convertWhileRecording = (try? c.decodeIfPresent(Bool.self, forKey: .convertWhileRecording)) ?? d.convertWhileRecording
+        rehearsalSeconds = (try? c.decodeIfPresent(Int.self, forKey: .rehearsalSeconds)) ?? d.rehearsalSeconds
+        rehearsalDeleteAfter = (try? c.decodeIfPresent(Bool.self, forKey: .rehearsalDeleteAfter)) ?? d.rehearsalDeleteAfter
     }
 
     static func makeDefault() -> AppConfig {

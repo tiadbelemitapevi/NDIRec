@@ -127,7 +127,7 @@ final class WebServer {
                 "format": cfg.format.shortLabel,
                 "visible": cfg.visible,
                 "connected": e.rt.connected,
-                "receiving": e.rt.receiving,
+                "receiving": e.rt.signal.showsPicture,
                 "video": e.rt.video.description,
                 "recording": e.isRecording,
                 "elapsed": e.recordStart.map { now.timeIntervalSince($0) } ?? 0,

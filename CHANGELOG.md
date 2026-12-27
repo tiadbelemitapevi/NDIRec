@@ -2,6 +2,19 @@
 
 Todas as versões do NDI Rec. A mais recente fica no topo.
 
+## [1.2.0] — 2026-12-27
+
+**Pedidos**
+- **Avisos não mexem mais nos quadros:** agora são cartões que flutuam sobre a imagem, sem empurrar nem redimensionar os quadros.
+- **Avisos só aparecem se o problema durar:** os críticos esperam 5 s e os de atenção 8 s. Depois de resolvido, o aviso some em 3 s e não pisca quando a condição vai e volta.
+- **Fim do "sem sinal" que pisca com tela de PC parada:** o NDI de tela só manda imagem quando algo muda. Enquanto a fonte continua conectada, o quadro mantém a última imagem; ao passar o mouse, aparece "imagem parada". "Sem sinal" só aparece se a fonte cair de verdade (desconectada por mais de 6 s). Ao conectar, o quadro mostra "Conectando…".
+- **Quadros ocupam o máximo da tela:** o novo layout **Automático** (padrão) escolhe colunas e linhas para os quadros ficarem o maior possível, sem distorcer, na janela ou na tela cheia. A última linha incompleta fica centralizada. Com 8 câmeras numa tela de MacBook, cada quadro fica ~35% mais largo que na grade fixa de 4 colunas. As colunas fixas e os modelos prontos continuam disponíveis.
+- **Configurações protegidas:** continuam em `~/Library/Application Support/NDIRec`, fora do app, então atualizar ou reinstalar não apaga nada. Agora há também:
+  - cópia de segurança automática a cada abertura (até 30, na subpasta Backups);
+  - recuperação automática a partir da última cópia, se o arquivo estiver danificado ou faltando;
+  - leitura tolerante, em que um item com problema não derruba o resto;
+  - botões **Abrir pasta**, **Exportar…** e **Importar…** em Configurações.
+
 ## [1.1.0] — 2026-12-27
 
 **Pedidos**

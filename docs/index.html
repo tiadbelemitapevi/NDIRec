@@ -200,7 +200,7 @@
         <span class="mbtn opt">■ Parar todos</span>
         <span style="color:#ff8a80;font-weight:700" class="opt">● 8 gravando</span>
         <span class="sp"></span>
-        <span class="mbtn opt">▦ Layout · 4 col.</span>
+        <span class="mbtn opt">▦ Layout · auto</span>
         <span class="mbtn opt">＋ Adicionar fonte</span>
         <span class="mbtn opt">✓ Ensaio</span>
         <span class="mbtn">⚙ Configurações</span>
@@ -230,7 +230,7 @@
     <p class="sub">Cada detalhe foi pensado para quem não pode errar: a gravação continua mesmo com disco cheio, rede instável ou aplicativo travado, e você fica sabendo antes que vire problema.</p>
     <div class="grid g3">
       <div class="card"><div class="ico c-red"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></div>
-        <h3>Multiview fluido</h3><p>Até 16 quadros, de 1 a 6 colunas, quadros grandes e reordenação arrastando. A exibição é cadenciada pelo timestamp NDI, sem trancos. Clique duplo amplia um quadro.</p></div>
+        <h3>Multiview fluido</h3><p>Até 16 quadros. No modo automático, a grade se ajusta para os quadros ocuparem o máximo da janela sem distorcer. Também dá para fixar de 1 a 6 colunas, usar quadros grandes e reordenar arrastando. A exibição é cadenciada pelo timestamp NDI, sem trancos. Clique duplo amplia um quadro.</p></div>
       <div class="card"><div class="ico c-blue"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
         <h3>Barras que somem</h3><p>Com <kbd>⌘B</kbd> as imagens ocupam a tela inteira. Mexa o mouse e os controles voltam. Alertas críticos continuam sempre visíveis.</p></div>
       <div class="card"><div class="ico c-green"><svg viewBox="0 0 24 24"><path d="M3 12h3l3-8 4 16 3-8h5"/></svg></div>
@@ -297,11 +297,12 @@
         <ol>
           <li>Abra o app. Os quadros vazios mostram o botão <b>Escolher fonte NDI</b>, que lista as fontes encontradas na rede.</li>
           <li>Para criar mais quadros, use <b>Adicionar fonte</b> (<kbd>⌘N</kbd>). Dê um nome, como <i>CAM 1</i> ou <i>Púlpito</i>; ele vai no nome dos arquivos.</li>
-          <li>Em <b>Layout</b>, escolha um modelo pronto (2×2, 3×3, 4×4, 1 grande + 5…) ou o número de colunas.</li>
+          <li>Em <b>Layout</b>, o padrão é <b>Automático</b>: o app escolhe colunas e linhas para os quadros ficarem o maior possível na janela ou na tela cheia, sem distorcer. Se preferir, escolha um modelo pronto (2×2, 3×3, 4×4, 1 grande + 5…) ou um número fixo de colunas.</li>
           <li>Para mudar o tamanho de um quadro, use o botão direito nele › <b>Tamanho do quadro</b>. Para trocar de lugar, arraste um quadro sobre outro.</li>
           <li>Para <b>trocar a fonte</b> sem entrar nas configurações, passe o mouse sobre o quadro: embaixo do nome aparece a fonte atual. Clique nela e escolha outra.</li>
           <li>Passe o mouse sobre um quadro para ver resolução, áudio, taxa prevista e os botões <b>Gravar</b>, <b>Ouvir</b>, <b>Ampliar</b> e <b>Configurar</b>.</li>
-          <li>Os avisos no topo têm um <b>×</b> para fechar. Um aviso fechado só volta se a situação piorar.</li>
+          <li>Os avisos flutuam sobre a imagem, sem mudar o tamanho dos quadros, e só aparecem se o problema durar alguns segundos. Cada um tem um <b>×</b> para fechar e só volta se a situação piorar.</li>
+          <li>As configurações ficam guardadas no Mac, fora do app: atualizar ou reinstalar não apaga nada. Em Configurações › Configurações salvas dá para exportar e importar.</li>
         </ol>
         <div class="tip">Quadros que só exibem (sem gravar) podem ficar em <b>baixa banda</b>. Eles usam o proxy NDI e quase não pesam na rede e no processador.</div>
       </div>
