@@ -49,8 +49,7 @@ enum WebPage {
 <header>
   <h1><span id="dot" class="dot"></span> NDI Rec <span id="clock" class="sub"></span></h1>
   <div class="row">
-    <button class="rec" onclick="act('/api/start')">● Gravar todos</button>
-    <button class="stop" onclick="confirmStop()">■ Parar todos</button>
+    <button id="mainbtn" class="rec" onclick="mainAction()">● Gravar todos</button>
   </div>
   <div class="meta" id="meta"></div>
   <div class="alerts" id="alerts"></div>
@@ -70,6 +69,14 @@ function fmt(s){ s=Math.floor(s); const h=Math.floor(s/3600), m=Math.floor(s%360
 function esc(t){ return String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 async function act(p){ await fetch(p + q(), {method:'POST'}); load(); }
 function confirmStop(){ if (confirm('Parar TODAS as gravações?')) act('/api/stop'); }
+let anyRecording = false;
+function mainAction(){ if (anyRecording) confirmStop(); else act('/api/start'); }
+function setMainButton(rec){
+  anyRecording = rec;
+  const b = document.getElementById('mainbtn');
+  b.textContent = rec ? '■ Parar todos' : '● Gravar todos';
+  b.className = rec ? 'stop' : 'rec';
+}
 function lvl(db){ return Math.max(0, Math.min(100, (db + 60) / 60 * 100)); }
 async function load(){
   let r;
@@ -77,6 +84,7 @@ async function load(){
   if (r.status === 401) { document.getElementById('pinBox').style.display='block'; return; }
   const s = await r.json();
   document.getElementById('dot').className = 'dot' + (s.recording ? ' on' : '');
+  setMainButton(!!s.recording);
   document.getElementById('clock').textContent = new Date().toLocaleTimeString();
   const vols = s.volumes.map(v => `${esc(v.name)}: ${v.free} livres · ${v.measured ? '' : '≈ '}${v.mbs} MB/s · cabe ${v.remaining}`).join('<br>');
   document.getElementById('meta').innerHTML = (s.forecast ? 'Previsão (slots armados)<br>' : 'Gravando<br>') + vols + `<br>CPU ${s.cpu}% (E ${s.cpuE}% · P ${s.cpuP}%) · app ${s.appCpu}%` + (s.gpu >= 0 ? ` · GPU ${s.gpu}%` : '') + `<br>Memória ${s.memUsed} de ${s.memTotal} · Rede ↓ ${s.network} Mbps` + (s.forecast && s.networkForecast > s.network ? ` (ao gravar ≈ ${s.networkForecast})` : '');

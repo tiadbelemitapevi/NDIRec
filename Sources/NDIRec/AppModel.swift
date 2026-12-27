@@ -1,4 +1,5 @@
 import Foundation
+import CSys
 import AppKit
 
 struct VolumeStat: Identifiable, Equatable {
@@ -127,6 +128,7 @@ final class AppModel: ObservableObject {
     let finder = SourceFinder()
     let converter = ConversionManager.shared
     let rehearsal = RehearsalController()
+    let capacityTest = CapacityTest()
     private let store = ConfigStore()
     private var web: WebServer?
     private var statsTimer: Timer?
@@ -154,6 +156,106 @@ final class AppModel: ObservableObject {
     init() {
         config = store.load() ?? AppConfig.makeDefault()
         configNotice = store.loadNote
+        applyCapacity()
+    }
+
+    // MARK: Convivência com o Logic e outros apps de áudio
+
+    /// Disco: o NDI Rec cede a vez para a escrita "importante" de outros apps (ex.: Logic gravando no
+    /// mesmo disco). A gravação aguenta: a fila na memória segura até 10 s de vídeo e 30 s de áudio.
+    func applyDiskYield() {
+        let r = csys_set_disk_yield(config.yieldDiskIO ? 1 : 0)
+        EventLog.write(config.yieldDiskIO
+                       ? "Disco: prioridade para outros apps (Logic) \(r == 0 ? "ativada" : "não aplicada")"
+                       : "Disco: prioridade padrão do macOS")
+    }
+
+    /// Registro de desempenho: anota quando um problema começa e quando termina (para cruzar com o Logic).
+    private var perfEpisodes: [String: Date] = [:]
+    private func episode(_ key: String, active: Bool, _ text: @autoclosure () -> String) {
+        if active {
+            if perfEpisodes[key] == nil {
+                perfEpisodes[key] = Date()
+                EventLog.write("DESEMPENHO — início: \(text())")
+            }
+        } else if let start = perfEpisodes.removeValue(forKey: key) {
+            EventLog.write(String(format: "DESEMPENHO — fim (%@): durou %.0f s", key, Date().timeIntervalSince(start)))
+        }
+    }
+
+    private func logPerformance(_ s: GlobalStats) {
+        let t = s.tel
+        guard t.valid else { return }
+        episode("cpu-desempenho", active: t.perfCount > 0 && t.perfAvg > 85,
+                "núcleos de desempenho em \(Int(t.perfAvg))% (Mac \(Int(t.systemCPU))%, NDI Rec \(Int(t.appCPU))%)")
+        if let g = t.gpu { episode("gpu", active: g > 90, "GPU em \(Int(g))%") }
+        episode("temperatura", active: t.thermal >= 2,
+                t.thermal >= 3 ? "Mac em temperatura CRÍTICA — o macOS está reduzindo muito o desempenho"
+                               : "Mac quente — o macOS está reduzindo o desempenho")
+        episode("memoria", active: t.memPressure >= 2, "pressão de memória \(t.memPressure >= 4 ? "crítica" : "alta")")
+        episode("pouca-energia", active: t.lowPowerMode, "Modo de Pouca Energia ligado")
+        episode("bateria", active: t.onBattery, "Mac funcionando na bateria")
+        let link = t.linkMbps > 0 ? t.linkMbps : 1000
+        episode("rede", active: t.netInMbps > 0.85 * link,
+                "rede recebendo \(formatMbps(t.netInMbps)) (\(Int(t.netInMbps / link * 100))% do link)")
+        for v in s.volumes {
+            if let lat = v.io?.writeLatencyMs {
+                episode("disco-latencia:\(v.name)", active: lat > 50,
+                        String(format: "disco %@ lento: %.0f ms por escrita", v.name, lat))
+            }
+        }
+    }
+
+    // MARK: Teste de capacidade
+
+    /// Usa o teto medido só se ele foi medido NESTE chip (configuração importada de outro Mac volta à estimativa).
+    func applyCapacity() {
+        let same = config.capacityChip == Estimator.chipName
+        Estimator.measuredProResMpx = same ? config.capacityProResMpx : 0
+        Estimator.measuredH26xMpx = same ? config.capacityH26xMpx : 0
+    }
+
+    private func mostUsed(_ formats: [RecordFormat], default d: RecordFormat) -> RecordFormat {
+        var count: [RecordFormat: Int] = [:]
+        formats.forEach { count[$0, default: 0] += 1 }
+        return count.max { $0.value < $1.value }?.key ?? d
+    }
+
+    /// Mede o teto real de codificação (só com nada gravando). Usa os formatos que os quadros usam.
+    func runCapacityTest() {
+        guard recordingCount == 0, !rehearsal.isActive, !capacityTest.isRunning else { return }
+        let rec = config.slots.filter { $0.mode == .record }
+        let pr = mostUsed(rec.map(\.format).filter(\.isProRes), default: .proRes422)
+        let hx = mostUsed(rec.map(\.format).filter(\.usesBitrate), default: .h264)
+        let br = rec.first { $0.format == hx }?.bitrateMbps ?? 25
+        EventLog.write("Teste de capacidade iniciado — \(pr.label) e \(hx.label), 1080p")
+        capacityTest.run(proRes: pr, h26x: hx, bitrate: br) { [weak self] r in
+            guard let self else { return }
+            if let v = r.proRes, v > 0 {
+                self.config.capacityProResMpx = v
+                self.config.capacityProResFormat = r.proResFormat.label + (r.proResHardware == false ? " (software)" : "")
+            }
+            if let v = r.h26x, v > 0 {
+                self.config.capacityH26xMpx = v
+                self.config.capacityH26xFormat = r.h26xFormat.label + (r.h26xHardware == false ? " (software)" : "")
+            }
+            self.config.capacityChip = Estimator.chipName
+            self.config.capacityTestedAt = Date().timeIntervalSince1970
+            self.applyCapacity()
+            self.save()
+            EventLog.write("Teste de capacidade: ProRes \(Int(r.proRes ?? 0)) Mpx/s · \(r.h26xFormat.label) \(Int(r.h26x ?? 0)) Mpx/s")
+            self.computeStats()
+        }
+    }
+
+    /// Restaura a estimativa (apaga o teto medido).
+    func clearCapacity() {
+        config.capacityProResMpx = 0
+        config.capacityH26xMpx = 0
+        config.capacityChip = ""
+        config.capacityTestedAt = 0
+        applyCapacity()
+        save()
     }
 
     // MARK: Inicialização
@@ -182,6 +284,7 @@ final class AppModel: ObservableObject {
             return 2
         }
         restartWeb()
+        applyDiskYield()
         Telemetry.shared.start()
         statsTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -347,15 +450,23 @@ final class AppModel: ObservableObject {
 
     func applyGlobal(_ g: AppConfig) {
         let ndiChanged = g.ndiGroups != config.ndiGroups || g.ndiExtraIPs != config.ndiExtraIPs
+        let yieldChanged = g.yieldDiskIO != config.yieldDiskIO
         let webChanged = g.webEnabled != config.webEnabled || g.webPort != config.webPort
         var n = g
         n.slots = config.slots
         n.immersive = config.immersive
         n.columns = config.columns
         n.autoColumns = config.autoColumns
+        n.capacityProResMpx = config.capacityProResMpx
+        n.capacityH26xMpx = config.capacityH26xMpx
+        n.capacityChip = config.capacityChip
+        n.capacityTestedAt = config.capacityTestedAt
+        n.capacityProResFormat = config.capacityProResFormat
+        n.capacityH26xFormat = config.capacityH26xFormat
         config = n
         save()
         engines.forEach { $0.setPreviewOptions(maxFps: config.previewMaxFps, smooth: config.smoothPreview) }
+        if yieldChanged { applyDiskYield() }
         if webChanged { restartWeb() }
         if ndiChanged && runtimeOK {
             finder.stop()
@@ -382,6 +493,7 @@ final class AppModel: ObservableObject {
         engines.forEach { $0.shutdown() }
         let ndiChanged = c.ndiGroups != config.ndiGroups || c.ndiExtraIPs != config.ndiExtraIPs
         config = c
+        applyCapacity()
         engines = config.slots.map { makeEngine($0) }
         if runtimeOK { engines.forEach { $0.start() } }
         if ndiChanged && runtimeOK {
@@ -469,6 +581,10 @@ final class AppModel: ObservableObject {
     /// `date`: horário usado no nome do arquivo (o "Gravar todos" usa o mesmo para todas as câmeras).
     func startRecording(_ e: SlotEngine, at date: Date = Date()) {
         guard canRecord(e), !e.isRecording else { return }
+        guard !capacityTest.isRunning else {
+            e.lastError = "Aguarde o teste de capacidade terminar (ou cancele em Configurações)"
+            return
+        }
         var roots = destinationRoots(for: e.config)
         guard !roots.isEmpty else {
             e.lastError = "Defina uma pasta de gravação nas Configurações"
@@ -528,7 +644,7 @@ final class AppModel: ObservableObject {
     var armedCount: Int { engines.filter { canRecord($0) }.count }
 
     func startRehearsal() {
-        guard recordingCount == 0, !rehearsal.isActive else { return }
+        guard recordingCount == 0, !rehearsal.isActive, !capacityTest.isRunning else { return }
         let slots = engines.filter { canRecord($0) }
         guard !slots.isEmpty else { return }
         rehearsal.reset()
@@ -614,11 +730,11 @@ final class AppModel: ObservableObject {
             if r.maxGPU > 95 { overall = max(overall, .warn) }
         }
         if r.maxProRes > 0 {
-            summary.append("Codificação ProRes: pico de \(Int(r.maxProRes * 100))% da capacidade estimada")
+            summary.append("Codificação ProRes: pico de \(Int(r.maxProRes * 100))% do teto \(Estimator.proResCapacityMeasured ? "medido" : "estimado")")
             if r.maxProRes > 1 { overall = max(overall, .warn) }
         }
         if r.maxH26x > 0 {
-            summary.append("Codificação H.264/HEVC: pico de \(Int(r.maxH26x * 100))% da capacidade estimada")
+            summary.append("Codificação H.264/HEVC: pico de \(Int(r.maxH26x * 100))% do teto \(Estimator.h26xCapacityMeasured ? "medido" : "estimado")")
             if r.maxH26x > 1 { overall = max(overall, .warn) }
         }
         let link = r.linkMbps > 0 ? r.linkMbps : 1000
@@ -916,15 +1032,16 @@ final class AppModel: ObservableObject {
                                         critical: recording && rem < 15 * 60))
             }
         }
-        if pr.load > 1.0 {
+        let prMeasured = Estimator.proResCapacityMeasured, hxMeasured = Estimator.h26xCapacityMeasured
+        if pr.load > (prMeasured ? 0.85 : 1.0) {
             alerts.append(AlertItem(key: "prores",
-                                    text: "\(prefix)ProRes \(Int(pr.mpxPerSec)) Mpx/s ≈ \(Int(pr.load * 100))% da capacidade estimada deste Mac — risco de perder quadros",
-                                    critical: recording && pr.load > 1.3))
+                                    text: "\(prefix)ProRes \(Int(pr.mpxPerSec)) Mpx/s = \(Int(pr.load * 100))% do teto \(prMeasured ? "medido" : "estimado") deste Mac — risco de perder quadros",
+                                    critical: recording && pr.load > (prMeasured ? 1.0 : 1.3)))
         }
-        if hx.load > 1.0 {
+        if hx.load > (hxMeasured ? 0.85 : 1.0) {
             alerts.append(AlertItem(key: "h26x",
-                                    text: "\(prefix)H.264/HEVC \(Int(hx.mpxPerSec)) Mpx/s ≈ \(Int(hx.load * 100))% da capacidade estimada — risco de perder quadros",
-                                    critical: recording && hx.load > 1.3))
+                                    text: "\(prefix)H.264/HEVC \(Int(hx.mpxPerSec)) Mpx/s = \(Int(hx.load * 100))% do teto \(hxMeasured ? "medido" : "estimado") — risco de perder quadros",
+                                    critical: recording && hx.load > (hxMeasured ? 1.0 : 1.3)))
         }
         if s.systemCPU > 90 {
             alerts.append(AlertItem(key: "cpu", text: "CPU do Mac em \(Int(s.systemCPU))% (núcleos de desempenho \(Int(tel.perfAvg))%)",
@@ -942,6 +1059,21 @@ final class AppModel: ObservableObject {
                                     critical: recording))
         } else if tel.memPressure == 2 {
             alerts.append(AlertItem(key: "mem", text: "Memória do Mac em pressão alta (\(formatBytes(Int64(tel.memUsed))) de \(formatBytes(Int64(tel.memTotal))))",
+                                    critical: false))
+        }
+        if tel.thermal >= 2 {
+            alerts.append(AlertItem(key: "thermal",
+                                    text: tel.thermal >= 3
+                                        ? "Mac em temperatura crítica — o macOS está reduzindo muito o desempenho (risco de falhas no Logic e na gravação)"
+                                        : "Mac quente — o macOS está reduzindo o desempenho. Pode causar falhas de áudio no Logic mesmo sem a CPU no máximo",
+                                    critical: recording && tel.thermal >= 3))
+        }
+        if tel.lowPowerMode {
+            alerts.append(AlertItem(key: "lowpower", text: "Modo de Pouca Energia ligado — desempenho reduzido. Desligue em Ajustes › Bateria",
+                                    critical: false))
+        }
+        if tel.onBattery && (recording || !considered.isEmpty) {
+            alerts.append(AlertItem(key: "battery", text: "Mac na bateria — ligue na tomada para gravar",
                                     critical: false))
         }
         let link = tel.linkMbps > 0 ? tel.linkMbps : 1000
@@ -974,6 +1106,7 @@ final class AppModel: ObservableObject {
             }
         }
         s.alerts = alerts      // o ensaio registra tudo, sem espera
+        logPerformance(s)
         if case .recording = rehearsal.phase { rehearsal.noteStats(s) }
         // Só mostra o que dura: crítico após 5 s, atenção após 8 s; some 3 s depois de resolver.
         let shown = debounceAlerts(alerts, now: nowDate)

@@ -98,6 +98,9 @@ final class SourceReceiver {
         var lastPerf: CFAbsoluteTime = 0
         var connections = 0
         var dropped: Int64 = 0
+        var loggedDropV: Int64 = -1       // -1 = ainda sem referência (contadores do receptor atual)
+        var loggedDropA: Int64 = 0
+        var lastDropLog: CFAbsoluteTime = 0
 
         // lista de quadros em cache: só é refeita quando alguém entra ou sai
         var seenVersion = -1
@@ -129,6 +132,7 @@ final class SourceReceiver {
             if recv == nil && now - lastAttempt > 2 {
                 lastAttempt = now
                 recv = makeReceiver(bandwidth: bw)
+                loggedDropV = -1
             }
 
             if let r = recv {
@@ -162,6 +166,16 @@ final class SourceReceiver {
                         var drop = NDIlib_recv_performance_t()
                         cndi_recv_performance(r, &total, &drop)
                         dropped = drop.video_frames
+                        // registra quando a recepção NDI descarta vídeo ou áudio (no máximo a cada 10 s)
+                        if (drop.video_frames > loggedDropV || drop.audio_frames > loggedDropA) && t - lastDropLog >= 10 {
+                            let dv = drop.video_frames - loggedDropV, da = drop.audio_frames - loggedDropA
+                            if loggedDropV >= 0 {
+                                EventLog.write("NDI \(source): recepção descartou \(dv) quadros de vídeo e \(da) pacotes de áudio (rede ou fonte atrasando)")
+                            }
+                            loggedDropV = drop.video_frames
+                            loggedDropA = drop.audio_frames
+                            lastDropLog = t
+                        }
                     } else {
                         connections = 0
                     }

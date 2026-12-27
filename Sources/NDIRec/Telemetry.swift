@@ -63,6 +63,9 @@ struct TelemetrySnapshot: Equatable {
     var netInMbps = 0.0
     var netOutMbps = 0.0
     var linkMbps = 0.0               // link da interface com mais tráfego
+    var thermal = 0                  // 0 normal · 1 morno · 2 quente (macOS reduz desempenho) · 3 crítico
+    var lowPowerMode = false
+    var onBattery = false
     var slotWriteMbps: [UUID: Double] = [:]   // total de todos os destinos do slot
     var volumes: [String: VolumeTelemetry] = [:]
     var valid = false
@@ -147,6 +150,15 @@ final class Telemetry {
         sampleCPU(&s)
         sampleProcesses(&s, dt: dt)
         sampleMemory(&s)
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: s.thermal = 0
+        case .fair: s.thermal = 1
+        case .serious: s.thermal = 2
+        case .critical: s.thermal = 3
+        @unknown default: s.thermal = 0
+        }
+        s.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        s.onBattery = csys_on_battery() == 1
         let g = csys_gpu_utilization()
         s.gpu = g >= 0 ? min(100, g) : nil
         sampleNetwork(&s, dt: dt, now: now)

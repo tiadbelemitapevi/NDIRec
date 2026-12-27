@@ -36,6 +36,7 @@ struct SlotRuntimeState: Equatable {
     var audioRate = 0
     var recvDropped: Int64 = 0
     var encDropped = 0
+    var repeatedFrames = 0         // quadros repetidos porque a fonte parou de mandar vídeo
     var encoderHW: Bool?
     var unsupported: String?
     var fullBandwidth = false      // banda real do receptor (pode ser compartilhado)
@@ -53,7 +54,8 @@ final class MeterState: ObservableObject {
 /// Modo imediato: mostra assim que chega (menor atraso, pode oscilar com a rede).
 final class PreviewSink {
     let layer = AVSampleBufferDisplayLayer()
-    private let queue = DispatchQueue(label: "ndirec.preview", qos: .userInteractive)
+    // .userInitiated (não .userInteractive): a exibição cede a vez ao Logic e a outros apps de áudio
+    private let queue = DispatchQueue(label: "ndirec.preview", qos: .userInitiated)
     private let hostClock = CMClockGetHostTimeClock()
     private var formatDesc: CMVideoFormatDescription?
     private var anchorTS: Int64 = 0
@@ -389,6 +391,7 @@ final class SlotEngine: ObservableObject, Identifiable {
             s.audioRate = audioFormat?.rate ?? 0
             s.recvDropped = recvDropped
             s.encDropped = session?.droppedFrames ?? 0
+            s.repeatedFrames = session?.repeatedFrames ?? 0
             s.encoderHW = session?.encoderHardware
             s.unsupported = unsupported
             s.fullBandwidth = full

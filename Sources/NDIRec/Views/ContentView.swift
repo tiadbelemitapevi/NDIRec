@@ -138,9 +138,7 @@ struct ContentView: View {
             // espaço para os botões fechar/minimizar/ampliar da janela
             Color.clear.frame(width: win.isFullScreen ? 0 : 66, height: 1)
 
-            BarButton(title: "Gravar todos", icon: "record.circle.fill", tint: .red) { startAllTapped() }
-            BarButton(title: "Parar todos", icon: "stop.fill") { confirmStopAll = true }
-                .disabled(model.recordingCount == 0)
+            recordToggle
 
             if model.recordingCount > 0 && !model.rehearsal.isActive {
                 HStack(spacing: 5) {
@@ -163,6 +161,22 @@ struct ContentView: View {
         .background(Color(white: 0.09).opacity(immersive ? 0.9 : 1))
         .popover(isPresented: $showConversions, arrowEdge: .bottom) {
             ConversionsView(manager: model.converter).environmentObject(model)
+        }
+    }
+
+    /// Um botão só: "Gravar todos" vira "Parar todos" enquanto há gravação.
+    @ViewBuilder private var recordToggle: some View {
+        let recording = model.recordingCount > 0
+        if model.rehearsal.isActive {
+            BarButton(title: "Ensaio em andamento", icon: "checkmark.seal", tint: .orange) {}
+                .disabled(true)
+        } else if recording {
+            BarButton(title: "Parar todos", icon: "stop.fill", tint: Color(white: 0.28)) { confirmStopAll = true }
+                .help("Parar todas as gravações (⇧⌘.)")
+        } else {
+            BarButton(title: "Gravar todos", icon: "record.circle.fill", tint: .red) { startAllTapped() }
+                .disabled(model.armedCount == 0 || model.capacityTest.isRunning)
+                .help(model.capacityTest.isRunning ? "Aguarde o teste de capacidade terminar" : "Gravar todos os quadros prontos (⇧⌘R)")
         }
     }
 

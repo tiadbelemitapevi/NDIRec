@@ -102,10 +102,23 @@ enum Estimator {
     /// Max tem 2 motores ProRes, Ultra tem 4.
     static var proResEngines: Int { hasProResEngine ? [1, 1, 2, 4][tier] : 0 }
 
-    static var proResCapacityMpx: Double {
+    /// Teto medido pelo teste de capacidade neste Mac (0 = não medido). Definido pelo AppModel.
+    static var measuredProResMpx: Double = 0
+    static var measuredH26xMpx: Double = 0
+    static var proResCapacityMeasured: Bool { measuredProResMpx > 0 }
+    static var h26xCapacityMeasured: Bool { measuredH26xMpx > 0 }
+
+    /// Estimativa conservadora por chip (a Apple não publica a vazão de codificação em Mpx/s).
+    static var proResCapacityEstimate: Double {
         hasProResEngine ? [1500, 1500, 3000, 6000][tier] : Double(performanceCores) * 150
     }
-    static var h26xCapacityMpx: Double { [1000, 1500, 2500, 5000][tier] }
+    static var h26xCapacityEstimate: Double { [1000, 1500, 2500, 5000][tier] }
+
+    static var proResCapacityMpx: Double { proResCapacityMeasured ? measuredProResMpx : proResCapacityEstimate }
+    static var h26xCapacityMpx: Double { h26xCapacityMeasured ? measuredH26xMpx : h26xCapacityEstimate }
+
+    /// Mpx/s de uma câmera 1080p60.
+    static let mpx1080p60 = 1920.0 * 1080.0 * 60.0 / 1e6
 }
 
 /// Tempo de CPU do próprio processo (getrusage, em segundos).

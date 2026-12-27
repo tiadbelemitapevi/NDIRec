@@ -304,6 +304,14 @@ struct SettingsView: View {
                     Toggle("Apagar os arquivos de teste depois (vão para o Lixo)", isOn: $draft.rehearsalDeleteAfter)
                 }
 
+                Section("Convivência com o Logic e outros apps de áudio") {
+                    Toggle("Dar prioridade ao disco do Logic e de outros apps", isOn: $draft.yieldDiskIO)
+                    Text("Quando o Logic e o NDI Rec gravam no mesmo disco, o Logic passa primeiro. O NDI Rec segura até 10 s de vídeo e 30 s de áudio na memória enquanto espera, sem perder nada. Engasgos de disco ficam no registro de eventos.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Para o áudio do Logic não falhar: (1) projeto e gravações do Logic num disco diferente do das câmeras; (2) interface de áudio (ex.: XR18) e SSD das câmeras em portas diferentes do Mac, nunca no mesmo hub ou dock; (3) Mac na tomada, sem Modo de Pouca Energia; (4) se sobrar pouco processador, grave em NDI nativo (sem decodificar nem codificar) e limite a exibição a 30 fps. O registro de eventos anota a hora de cada problema (temperatura, disco, rede, CPU) para comparar com o momento da falha no Logic.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
                 Section("Registro de eventos") {
                     HStack {
                         Text("Início/fim de cada gravação, arquivos criados, erros e alertas, um arquivo por dia.")
@@ -336,8 +344,7 @@ struct SettingsView: View {
                                    : "não — ProRes por software (M1 comum)")
                     Text("Recepção, exibição e gravação rodam com prioridade alta (núcleos de desempenho); conversões, descoberta, web e estatísticas usam prioridade baixa (núcleos de eficiência). H.264/HEVC usam o Media Engine; ProRes usa o motor ProRes quando o chip tem.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text("Capacidade estimada: ProRes ≈ \(Int(Estimator.proResCapacityMpx)) Mpx/s · H.264/HEVC ≈ \(Int(Estimator.h26xCapacityMpx)) Mpx/s (1080p30 = 62 Mpx/s). Valores de referência; confira sempre o contador de quadros descartados.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    CapacityTestView(test: model.capacityTest)
                 }
             }
             .formStyle(.grouped)

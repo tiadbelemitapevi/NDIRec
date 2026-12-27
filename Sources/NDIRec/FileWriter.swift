@@ -235,14 +235,18 @@ final class FileWriter {
     private var wavErrorReported = false
     private var wavError: String?
 
-    // fila curta para quando o disco engasga: evita descartar quadros comprimidos
-    // (descartar um quadro H.264/HEVC corromperia o GOP inteiro)
+    // fila na memória para quando o disco engasga (ou quando cede a vez ao Logic):
+    // evita descartar quadros comprimidos (descartar um quadro H.264/HEVC corromperia o GOP inteiro).
+    // Limite por TEMPO, não por quantidade: 10 s de vídeo e 30 s de áudio.
     private var pendingVideo: [CMSampleBuffer] = []
     private var pendingAudio: [[CMSampleBuffer]] = []
-    private let maxPendingVideo = 120
-    private let maxPendingAudio = 400
+    static let maxPendingVideoSeconds: Double = 10
+    static let maxPendingAudioSeconds: Double = 30
     private(set) var droppedVideo = 0
     private(set) var droppedAudio = 0
+    // engasgos: quanto tempo a fila ficou sem esvaziar
+    private var stallSince: CFAbsoluteTime?
+    private var stallReport: Double?
 
     private var tcInput: AVAssetWriterInput?
     private var tc: TimecodeInfo?
@@ -353,6 +357,30 @@ final class FileWriter {
         !pendingVideo.isEmpty || pendingAudio.contains { !$0.isEmpty }
     }
 
+    private static func span(_ q: [CMSampleBuffer]) -> Double {
+        guard let a = q.first, let b = q.last else { return 0 }
+        return CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(b) - CMSampleBufferGetPresentationTimeStamp(a))
+    }
+
+    /// Marca início/fim de engasgo (fila que não esvazia por mais de 1 s).
+    private func trackStall() {
+        let now = CFAbsoluteTimeGetCurrent()
+        // um pouco de áudio esperando o vídeo é normal (intercalação do arquivo); conta só vídeo parado
+        if !pendingVideo.isEmpty && !videoInput.isReadyForMoreMediaData {
+            if stallSince == nil { stallSince = now }
+        } else if let s = stallSince {
+            stallSince = nil
+            let d = now - s
+            if d >= 1.0 { stallReport = max(stallReport ?? 0, d) }
+        }
+    }
+
+    /// Devolve (uma vez) a duração do último engasgo de disco, se passou de 1 s.
+    func takeStall() -> Double? {
+        defer { stallReport = nil }
+        return stallReport
+    }
+
     func appendVideo(_ sb: CMSampleBuffer) {
         guard writer.status == .writing else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(sb)
@@ -363,10 +391,11 @@ final class FileWriter {
         appendTimecode(upTo: pts)
         pendingVideo.append(sb)
         drain()
-        if pendingVideo.count > maxPendingVideo {
+        while pendingVideo.count > 1 && Self.span(pendingVideo) > Self.maxPendingVideoSeconds {
             pendingVideo.removeFirst()
             droppedVideo += 1
         }
+        trackStall()
     }
 
     /// Uma amostra de timecode por segundo (contínuas); o fim é aparado no endSession.
@@ -395,10 +424,13 @@ final class FileWriter {
                 }
             }
             drain()
-            for i in pendingAudio.indices where pendingAudio[i].count > maxPendingAudio {
-                pendingAudio[i].removeFirst()
-                droppedAudio += 1
+            for i in pendingAudio.indices {
+                while pendingAudio[i].count > 1 && Self.span(pendingAudio[i]) > Self.maxPendingAudioSeconds {
+                    pendingAudio[i].removeFirst()
+                    droppedAudio += 1
+                }
             }
+            trackStall()
         }
         for (i, f) in wavFiles.enumerated() where i < p.chunk.channels.count {
             guard let buf = AVAudioPCMBuffer(pcmFormat: f.processingFormat,

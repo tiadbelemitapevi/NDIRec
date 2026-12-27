@@ -261,6 +261,9 @@ struct SlotTileView: View {
             parts.append("sem áudio")
         }
         if let hw = engine.rt.encoderHW, engine.isRecording { parts.append(hw ? "encoder HW" : "encoder SW") }
+        if engine.isRecording && engine.rt.repeatedFrames > 0 {
+            parts.append("\(engine.rt.repeatedFrames) quadros repetidos (fonte parada)")
+        }
         let shared = ReceiverHub.shared.sharedCount(engine.activeSource)
         if shared > 1 { parts.append("fonte compartilhada ×\(shared)") }
         return parts.joined(separator: " · ")

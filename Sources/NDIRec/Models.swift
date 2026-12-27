@@ -213,6 +213,15 @@ struct AppConfig: Codable {
     var convertWhileRecording: Bool = false
     var rehearsalSeconds: Int = 30
     var rehearsalDeleteAfter: Bool = true
+    /// Disco: cede a vez para outros apps (Logic gravando no mesmo disco). O NDI Rec segura até 10 s na memória.
+    var yieldDiskIO: Bool = true
+    /// Teste de capacidade: teto medido de codificação deste Mac (Mpx/s). 0 = não medido.
+    var capacityProResMpx: Double = 0
+    var capacityH26xMpx: Double = 0
+    var capacityChip: String = ""
+    var capacityTestedAt: Double = 0          // segundos desde 1970
+    var capacityProResFormat: String = ""
+    var capacityH26xFormat: String = ""
 
     init() {}
 
@@ -247,6 +256,13 @@ struct AppConfig: Codable {
         convertWhileRecording = (try? c.decodeIfPresent(Bool.self, forKey: .convertWhileRecording)) ?? d.convertWhileRecording
         rehearsalSeconds = (try? c.decodeIfPresent(Int.self, forKey: .rehearsalSeconds)) ?? d.rehearsalSeconds
         rehearsalDeleteAfter = (try? c.decodeIfPresent(Bool.self, forKey: .rehearsalDeleteAfter)) ?? d.rehearsalDeleteAfter
+        yieldDiskIO = (try? c.decodeIfPresent(Bool.self, forKey: .yieldDiskIO)) ?? d.yieldDiskIO
+        capacityProResMpx = (try? c.decodeIfPresent(Double.self, forKey: .capacityProResMpx)) ?? d.capacityProResMpx
+        capacityH26xMpx = (try? c.decodeIfPresent(Double.self, forKey: .capacityH26xMpx)) ?? d.capacityH26xMpx
+        capacityChip = (try? c.decodeIfPresent(String.self, forKey: .capacityChip)) ?? d.capacityChip
+        capacityTestedAt = (try? c.decodeIfPresent(Double.self, forKey: .capacityTestedAt)) ?? d.capacityTestedAt
+        capacityProResFormat = (try? c.decodeIfPresent(String.self, forKey: .capacityProResFormat)) ?? d.capacityProResFormat
+        capacityH26xFormat = (try? c.decodeIfPresent(String.self, forKey: .capacityH26xFormat)) ?? d.capacityH26xFormat
     }
 
     static func makeDefault() -> AppConfig {

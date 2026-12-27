@@ -48,6 +48,13 @@ int csys_disk_io(const char *path,
 /// Memória: apps, wired, comprimida, total (bytes) e nível de pressão (1 normal, 2 atenção, 4 crítica).
 int csys_memory(uint64_t *app, uint64_t *wired, uint64_t *compressed, uint64_t *total, int *pressure);
 
+/// Prioridade de disco do processo: 1 = STANDARD (cede a vez para a E/S "importante" de outros apps,
+/// como o Logic gravando no mesmo disco), 0 = padrão do macOS. Retorna 0 se aplicou.
+int csys_set_disk_yield(int enable);
+
+/// 1 se o Mac está na bateria, 0 na tomada, -1 desconhecido.
+int csys_on_battery(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -56,6 +56,21 @@ final class RecordingSession {
     private var submitTimes: [CFAbsoluteTime] = []
     private var curMpx: Double = 0
     private var _files: [URL] = []
+    private var _writerDroppedVideo = 0
+    private var _writerDroppedAudio = 0
+    private var _repeatedFrames = 0
+
+    // Repetição do último quadro quando a fonte para de mandar vídeo (ex.: tela de PC parada).
+    // Sem isso, o arquivo .mov segura o áudio esperando o vídeo (intercalação) e o áudio se perde.
+    static let repeatAfter: Double = 2.0
+    private var lastPB: CVPixelBuffer?
+    private var lastRealWall: CFAbsoluteTime = 0
+    private var lastTimelineWall: CFAbsoluteTime = 0
+    private var repeatStartRel: Int64 = 0
+    private var repeatSpan: Int64 = 0              // > 0 enquanto/depois de repetir, até um quadro real entrar
+    private var repeatTimer: DispatchSourceTimer?
+    private var closedDropsV = 0, closedDropsA = 0, reportedDrops = 0
+    private var lastDriftLog: CFAbsoluteTime = 0
 
     /// Contadores acumulados (o app calcula Mpx/s pela diferença a cada segundo).
     struct EncoderCounters {
@@ -82,9 +97,18 @@ final class RecordingSession {
         return _files
     }
 
+    /// Quadros perdidos: descartados antes do codificador + descartados porque o disco não acompanhou.
     var droppedFrames: Int {
         statLock.lock(); defer { statLock.unlock() }
-        return _dropped
+        return _dropped + _writerDroppedVideo
+    }
+    var droppedAudioPackets: Int {
+        statLock.lock(); defer { statLock.unlock() }
+        return _writerDroppedAudio
+    }
+    var repeatedFrames: Int {
+        statLock.lock(); defer { statLock.unlock() }
+        return _repeatedFrames
     }
     var encoderHardware: Bool? {
         statLock.lock(); defer { statLock.unlock() }
@@ -94,6 +118,17 @@ final class RecordingSession {
     init(plan: RecordingPlan, audioProvider: @escaping () -> AudioPlan?) {
         self.plan = plan
         self.audioProvider = audioProvider
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 0.5, repeating: 0.1, leeway: .milliseconds(20))
+        t.setEventHandler { [weak self] in self?.repeatTick() }
+        t.resume()
+        repeatTimer = t
+    }
+
+    deinit { repeatTimer?.cancel() }
+
+    private func log(_ text: String) {
+        EventLog.write("\(plan.baseName): \(text)")
     }
 
     private var fileType: AVFileType { plan.container == .mp4 ? .mp4 : .mov }
@@ -129,23 +164,64 @@ final class RecordingSession {
 
     private func encode(_ pb: CVPixelBuffer, ts: Int64, fps: Double, arrival: CFAbsoluteTime) {
         guard !stopped else { return }
-        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
         let frameDur: Int64 = fps > 0 ? Int64(10_000_000.0 / fps) : 333_667
         if fps > 0 { currentFps = fps }
+        let now = CFAbsoluteTimeGetCurrent()
 
         if startTS == nil {
             startTS = ts
             startWall = arrival
         }
+        lastRealWall = now      // chegou vídeo de verdade: para a repetição
         var rel = ts - startTS! + tsAdjust
         if lastVideoRel != Int64.min && rel <= lastVideoRel {
+            if repeatSpan > 0 && lastVideoRel - rel <= repeatSpan + 10_000_000 {
+                // quadro real mais antigo que os repetidos: descarta (a linha do tempo e o áudio seguem intactos)
+                return
+            }
             // relógio da fonte voltou (fonte reiniciou): mantém a linha do tempo contínua
             let fixed = lastVideoRel + frameDur
             tsAdjust += fixed - rel
             rel = fixed
         }
+        if repeatSpan > 0 {
+            log(String(format: "vídeo da fonte voltou — %.1f s cobertos repetindo o último quadro",
+                       Double(repeatSpan) / 1e7))
+            repeatSpan = 0
+        }
         lastVideoRel = rel
+        lastPB = pb
+        lastTimelineWall = now
+        submit(pb, rel: rel, frameDur: frameDur, fps: fps)
+    }
 
+    /// A cada 0,1 s: se a fonte está há mais de 2 s sem mandar vídeo, repete o último quadro
+    /// no ritmo do relógio (o arquivo continua com taxa constante e o áudio não trava).
+    private func repeatTick() {
+        guard !stopped, startTS != nil, let pb = lastPB, encoder != nil, lastVideoRel != Int64.min else { return }
+        let now = CFAbsoluteTimeGetCurrent()
+        guard now - lastRealWall >= Self.repeatAfter else { return }
+        let frameDur = Int64(10_000_000.0 / max(1, currentFps))
+        let fdSec = Double(frameDur) / 1e7
+        if repeatSpan == 0 {
+            repeatStartRel = lastVideoRel
+            log("fonte sem vídeo novo há \(Int(Self.repeatAfter)) s — repetindo o último quadro (mantém o áudio e a linha do tempo)")
+        }
+        var n = 0
+        while lastTimelineWall + fdSec <= now && n < 30 {
+            statLock.lock(); let busy = inFlight >= 8; statLock.unlock()
+            if busy { break }
+            lastVideoRel += frameDur
+            lastTimelineWall += fdSec
+            submit(pb, rel: lastVideoRel, frameDur: frameDur, fps: currentFps)
+            n += 1
+        }
+        repeatSpan = max(1, lastVideoRel - repeatStartRel)
+        if n > 0 { statLock.lock(); _repeatedFrames += n; statLock.unlock() }
+    }
+
+    private func submit(_ pb: CVPixelBuffer, rel: Int64, frameDur: Int64, fps: Double) {
+        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
         if encoder == nil || encoder!.width != w || encoder!.height != h {
             if let old = encoder {
                 old.complete()
@@ -201,6 +277,24 @@ final class RecordingSession {
         }
     }
 
+    /// Engasgos e perdas da escrita em disco: registra e avisa (sem repetir a cada quadro).
+    private func checkWriters() {
+        var dv = closedDropsV, da = closedDropsA
+        for w in writers {
+            dv += w.droppedVideo
+            da += w.droppedAudio
+            if let st = w.takeStall() {
+                log(String(format: "o disco segurou a escrita por %.1f s em %@ — a fila na memória segurou, sem perdas",
+                           st, w.url.deletingLastPathComponent().path))
+            }
+        }
+        statLock.lock(); _writerDroppedVideo = dv; _writerDroppedAudio = da; statLock.unlock()
+        if dv + da > reportedDrops {
+            reportedDrops = dv + da
+            report("Aviso: o disco não acompanhou a gravação — \(dv) quadros e \(da) pacotes de áudio perdidos até agora", throttle: true)
+        }
+    }
+
     private func handleEncoded(_ sb: CMSampleBuffer) {
         let pts = CMSampleBufferGetPresentationTimeStamp(sb)
         let isSync = Self.isSyncSample(sb)
@@ -233,6 +327,7 @@ final class RecordingSession {
             w.appendVideo(out)
             if let e = w.takeError() { report(e) }
         }
+        checkWriters()
     }
 
     static func isSyncSample(_ sb: CMSampleBuffer) -> Bool {
@@ -283,6 +378,10 @@ final class RecordingSession {
     /// Fecha os arquivos FORA da fila de gravação: a troca de segmento não trava a captura.
     private func finishWriters() {
         let old = writers
+        for w in old {
+            closedDropsV += w.droppedVideo
+            closedDropsA += w.droppedAudio
+        }
         writers = []
         statLock.lock(); _files = []; statLock.unlock()
         for w in old {
@@ -336,10 +435,25 @@ final class RecordingSession {
         let stamp = CMTime(value: ts - startTS + tsAdjust, timescale: 10_000_000) - segBase
         // Áudio contínuo: cada pacote começa onde o anterior terminou (sem estalos nem sobreposição);
         // só ressincroniza pelo timestamp se desviar mais de 40 ms.
+        // Áudio contínuo: cada pacote começa onde o anterior terminou (sem estalos nem buracos).
+        // Variações de até 250 ms no relógio da fonte são absorvidas; acima disso:
+        //  • a fonte pulou áudio → ressincroniza (fica um trecho em silêncio, registrado);
+        //  • o áudio adiantou demais (deriva) → descarta um pacote para voltar ao sincronismo.
         var rel = stamp
         if let next = nextAudioPTS {
             let diff = CMTimeGetSeconds(stamp - next)
-            if abs(diff) <= 0.04 || diff < 0 { rel = next }
+            if diff < -0.25 {
+                let now = CFAbsoluteTimeGetCurrent()
+                if now - lastDriftLog > 60 {
+                    lastDriftLog = now
+                    log(String(format: "áudio %.0f ms adiantado em relação ao vídeo da fonte — corrigindo", -diff * 1000))
+                }
+                return
+            } else if diff <= 0.25 {
+                rel = next
+            } else {
+                log(String(format: "a fonte NDI pulou %.0f ms de áudio (falha na fonte ou na rede)", diff * 1000))
+            }
         }
         if rel < .zero { return }
         nextAudioPTS = rel + CMTime(value: CMTimeValue(all.frames), timescale: CMTimeScale(all.rate))
@@ -353,6 +467,7 @@ final class RecordingSession {
             w.appendAudio(payload)
             if let e = w.takeError() { report(e) }
         }
+        checkWriters()
     }
 
     // MARK: Parar
@@ -360,6 +475,9 @@ final class RecordingSession {
     func stop(_ done: @escaping () -> Void) {
         queue.async {
             self.stopped = true
+            self.repeatTimer?.cancel()
+            self.repeatTimer = nil
+            self.lastPB = nil
             self.encoder?.complete()
             // as últimas amostras do codificador já foram enfileiradas; finaliza depois delas
             self.queue.async {

@@ -17,6 +17,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOBlockStorageDriver.h>
+#include <IOKit/ps/IOPowerSources.h>
+#include <IOKit/ps/IOPSKeys.h>
+#include <sys/resource.h>
 
 static mach_port_t host_port(void) {
     static mach_port_t host = MACH_PORT_NULL;
@@ -257,4 +260,20 @@ int csys_memory(uint64_t *app, uint64_t *wired, uint64_t *compressed, uint64_t *
         *pressure = lvl;
     }
     return 0;
+}
+
+// MARK: - Convivência com outros apps
+
+int csys_set_disk_yield(int enable) {
+    return setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, enable ? IOPOL_STANDARD : IOPOL_DEFAULT);
+}
+
+int csys_on_battery(void) {
+    CFTypeRef info = IOPSCopyPowerSourcesInfo();
+    if (!info) return -1;
+    CFStringRef type = IOPSGetProvidingPowerSourceType(info);
+    int r = -1;
+    if (type) r = CFStringCompare(type, CFSTR(kIOPMBatteryPowerKey), 0) == kCFCompareEqualTo ? 1 : 0;
+    CFRelease(info);
+    return r;
 }
