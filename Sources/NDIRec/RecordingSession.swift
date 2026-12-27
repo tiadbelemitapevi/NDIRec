@@ -205,7 +205,7 @@ final class RecordingSession {
             audioMissingWarned = true
             report("Aviso: a fonte não está enviando áudio — gravando só vídeo")
         }
-        let suffix = (plan.segmentSeconds > 0 || segIndex > 1) ? String(format: "_p%03d", segIndex) : ""
+        let suffix = (plan.segmentSeconds > 0 || segIndex > 1) ? FileNaming.part(segIndex) : ""
         var paths: [String] = []
         for folder in plan.folders {
             let url = Self.uniqueURL(folder.appendingPathComponent(plan.baseName + suffix + "." + fileExt))
@@ -245,7 +245,7 @@ final class RecordingSession {
         let ext = url.pathExtension
         var i = 2
         while true {
-            let u = URL(fileURLWithPath: "\(base)-\(i).\(ext)")
+            let u = URL(fileURLWithPath: "\(base) (\(i)).\(ext)")
             if !fm.fileExists(atPath: u.path) { return u }
             i += 1
         }
@@ -367,7 +367,7 @@ final class NativeRecordingSession {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: exe)
             let firstPath = segmentSeconds > 0
-                ? url.deletingPathExtension().path + "_p001.mov"
+                ? url.deletingPathExtension().path + FileNaming.part(1) + ".mov"
                 : url.path
             // -uselocaltime: timecode pela hora local, igual aos arquivos ProRes/H.264 (multicâmera alinha)
             p.arguments = ["-i", source, "-o", firstPath, "-nothumbnail", "-uselocaltime"]
@@ -432,7 +432,7 @@ final class NativeRecordingSession {
         let idx = chopIndex
         var finished: [(String, Int)] = []
         for p in procs where p.process.isRunning {
-            let path = p.basePath + String(format: "_p%03d.mov", idx)
+            let path = p.basePath + FileNaming.part(idx) + ".mov"
             finished.append((p.currentPath, p.destIndex))
             p.currentPath = path
             send("<record_chop filename=\"\(xmlEscape(path))\"/>", to: p)

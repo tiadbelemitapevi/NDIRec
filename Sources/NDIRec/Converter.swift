@@ -121,7 +121,7 @@ final class ConversionManager: ObservableObject {
         default: suffix = "ProRes422"
         }
         let base = input.deletingPathExtension().path
-        return RecordingSession.uniqueURL(URL(fileURLWithPath: "\(base)_\(suffix).mov"))
+        return RecordingSession.uniqueURL(URL(fileURLWithPath: "\(base) \(suffix).mov"))
     }
 
     private static func vtProfile(_ f: RecordFormat) -> String {

@@ -303,7 +303,7 @@ final class FileWriter {
                     AVLinearPCMIsNonInterleaved: false,
                 ]
                 for idx in a.channelIndices {
-                    let u = URL(fileURLWithPath: wavBase.path + String(format: "_A%02d.wav", idx + 1))
+                    let u = URL(fileURLWithPath: wavBase.path + String(format: " A%02d.wav", idx + 1))
                     let f = try AVAudioFile(forWriting: u, settings: settings,
                                             commonFormat: .pcmFormatFloat32, interleaved: false)
                     wavFiles.append(f)

@@ -12,9 +12,11 @@ struct VolumeStat: Identifiable, Equatable {
 }
 
 struct AlertItem: Identifiable, Equatable {
-    var id: String { text }
+    /// Identifica o "tipo" do aviso (ex.: "disk:SanDisk"), estável mesmo quando o texto muda.
+    var key: String
     var text: String
     var critical: Bool
+    var id: String { key }
 }
 
 struct GlobalStats: Equatable {
@@ -32,6 +34,28 @@ struct GlobalStats: Equatable {
 /// Estatísticas num objeto separado: só a barra inferior e os alertas redesenham a cada segundo.
 final class StatsStore: ObservableObject {
     @Published var stats = GlobalStats()
+    /// Avisos fechados pelo usuário: chave → se era crítico quando foi fechado.
+    /// Um aviso fechado só volta se ficar mais grave (atenção → crítico) ou se sumir e reaparecer.
+    @Published private(set) var dismissed: [String: Bool] = [:]
+
+    func isVisible(_ a: AlertItem) -> Bool {
+        guard let wasCritical = dismissed[a.key] else { return true }
+        return a.critical && !wasCritical
+    }
+
+    var visibleAlerts: [AlertItem] { stats.alerts.filter(isVisible) }
+
+    func dismiss(_ a: AlertItem) { dismissed[a.key] = a.critical }
+
+    func dismissAll() {
+        for a in stats.alerts { dismissed[a.key] = a.critical }
+    }
+
+    /// Esquece fechamentos de avisos que já não existem (se voltarem, aparecem de novo).
+    func prune(active: Set<String>) {
+        let kept = dismissed.filter { active.contains($0.key) }
+        if kept.count != dismissed.count { dismissed = kept }
+    }
 }
 
 final class AppModel: ObservableObject {
@@ -57,6 +81,8 @@ final class AppModel: ObservableObject {
     private var booted = false
     private var activity: NSObjectProtocol?
     private var loggedCritical = Set<String>()
+    private var cpuHighSeconds = 0
+    private var dropTrack: [UUID: (count: Int, changedAt: Date)] = [:]
 
     var stats: GlobalStats { statsStore.stats }
 
@@ -315,7 +341,8 @@ final class AppModel: ObservableObject {
         updateSleepAssertion()
     }
 
-    func startRecording(_ e: SlotEngine) {
+    /// `date`: horário usado no nome do arquivo (o "Gravar todos" usa o mesmo para todas as câmeras).
+    func startRecording(_ e: SlotEngine, at date: Date = Date()) {
         guard canRecord(e), !e.isRecording else { return }
         var roots = destinationRoots(for: e.config)
         guard !roots.isEmpty else {
@@ -337,17 +364,19 @@ final class AppModel: ObservableObject {
             e.lastError = "Não gravou — " + parts.joined(separator: "; ")
             return
         }
-        let now = Date()
-        let day = DateFormatter(); day.dateFormat = "yyyy-MM-dd"
-        let stamp = DateFormatter(); stamp.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         let safe = sanitizeFileName(e.config.name)
         let folders = roots.map { root -> URL in
-            var u = root
-            if config.folderPerDay { u = u.appendingPathComponent(day.string(from: now), isDirectory: true) }
-            if config.folderPerSlot { u = u.appendingPathComponent(safe, isDirectory: true) }
-            return u
+            switch config.folderLayout {
+            case .single:
+                return root
+            case .perDay:
+                return root.appendingPathComponent(FileNaming.day(date), isDirectory: true)
+            case .perDayAndSlot:
+                return root.appendingPathComponent(FileNaming.day(date), isDirectory: true)
+                           .appendingPathComponent(safe, isDirectory: true)
+            }
         }
-        e.startRecording(folders: folders, baseName: "\(safe)_\(stamp.string(from: now))",
+        e.startRecording(folders: folders, baseName: "\(safe) \(FileNaming.stamp(date))",
                          segmentSeconds: max(0, config.segmentMinutes) * 60,
                          ndiRecordPath: resolvedNDIRecordPath)
         if !bad.isEmpty && e.isRecording {
@@ -365,7 +394,8 @@ final class AppModel: ObservableObject {
 
     func startAll() {
         guard !rehearsal.isActive else { return }
-        engines.filter { canRecord($0) && !$0.isRecording }.forEach { startRecording($0) }
+        let now = Date()   // mesmo horário no nome de todos os arquivos desta tomada
+        engines.filter { canRecord($0) && !$0.isRecording }.forEach { startRecording($0, at: now) }
     }
 
     // MARK: Ensaio
@@ -379,8 +409,7 @@ final class AppModel: ObservableObject {
         rehearsal.reset()
         rehearsal.seconds = max(10, config.rehearsalSeconds)
         rehearsal.deleteAfter = config.rehearsalDeleteAfter
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        let stamp = f.string(from: Date())
+        let stamp = FileNaming.stamp(Date())
         let fm = FileManager.default
         var testFolders = Set<URL>()
         for e in slots {
@@ -397,7 +426,7 @@ final class AppModel: ObservableObject {
             tests.forEach { testFolders.insert($0) }
             e.isRehearsal = true
             e.startRecording(folders: tests.map { $0.appendingPathComponent(safe, isDirectory: true) },
-                             baseName: safe + "_ensaio", segmentSeconds: 0,
+                             baseName: safe + " ensaio", segmentSeconds: 0,
                              ndiRecordPath: resolvedNDIRecordPath)
             if !e.isRecording { e.isRehearsal = false }
         }
@@ -625,7 +654,8 @@ final class AppModel: ObservableObject {
         }
         s.networkMbps = net
 
-        // alertas
+        // alertas — cada um com uma chave estável (permite fechar sem voltar a cada segundo).
+        // Antes de gravar são só previsão: nunca aparecem como críticos.
         var alerts: [AlertItem] = []
         let prefix = recording ? "" : "Previsão: "
         var missingRoots = Set<String>()
@@ -635,46 +665,68 @@ final class AppModel: ObservableObject {
             }
         }
         for m in missingRoots.sorted() {
-            alerts.append(AlertItem(text: "Destino de gravação não encontrado (disco desconectado?): \(m)", critical: true))
+            alerts.append(AlertItem(key: "missing:\(m)",
+                                    text: "Destino de gravação não encontrado (disco desconectado?): \(m)", critical: true))
         }
         for v in s.volumes {
             let rem = v.remainingSec
             if v.freeBytes < 5_000_000_000 {
-                alerts.append(AlertItem(text: "Disco \(v.name) quase cheio (\(formatBytes(v.freeBytes)) livres)", critical: true))
-            } else if rem < 15 * 60 {
-                alerts.append(AlertItem(text: "\(prefix)Disco \(v.name) enche em \(formatHoursMinutes(rem))", critical: true))
+                alerts.append(AlertItem(key: "disk:\(v.id)",
+                                        text: "Disco \(v.name) quase cheio (\(formatBytes(v.freeBytes)) livres)", critical: true))
             } else if rem < 60 * 60 {
-                alerts.append(AlertItem(text: "\(prefix)Disco \(v.name) enche em \(formatHoursMinutes(rem))", critical: false))
+                alerts.append(AlertItem(key: "disk:\(v.id)",
+                                        text: "\(prefix)Disco \(v.name) enche em \(formatHoursMinutes(rem))",
+                                        critical: recording && rem < 15 * 60))
             }
         }
         if s.proResLoad > 1.0 {
-            alerts.append(AlertItem(text: "\(prefix)Carga ProRes ≈ \(Int(s.proResLoad * 100))% da capacidade estimada deste Mac — risco de perder quadros", critical: s.proResLoad > 1.3))
+            alerts.append(AlertItem(key: "prores",
+                                    text: "\(prefix)Carga ProRes ≈ \(Int(s.proResLoad * 100))% da capacidade estimada deste Mac — risco de perder quadros",
+                                    critical: recording && s.proResLoad > 1.3))
         }
         if s.h26xLoad > 1.0 {
-            alerts.append(AlertItem(text: "\(prefix)Carga H.264/HEVC ≈ \(Int(s.h26xLoad * 100))% da capacidade estimada — risco de perder quadros", critical: s.h26xLoad > 1.3))
+            alerts.append(AlertItem(key: "h26x",
+                                    text: "\(prefix)Carga H.264/HEVC ≈ \(Int(s.h26xLoad * 100))% da capacidade estimada — risco de perder quadros",
+                                    critical: recording && s.h26xLoad > 1.3))
         }
-        if s.systemCPU > 90 {
-            alerts.append(AlertItem(text: "CPU do Mac em \(Int(s.systemCPU))%", critical: s.systemCPU > 97))
+        // CPU: só avisa se ficar alta por 5 s seguidos (picos rápidos não contam)
+        cpuHighSeconds = s.systemCPU > 90 ? cpuHighSeconds + 1 : 0
+        if cpuHighSeconds >= 5 {
+            alerts.append(AlertItem(key: "cpu", text: "CPU do Mac em \(Int(s.systemCPU))% há alguns segundos",
+                                    critical: recording && s.systemCPU > 97))
         }
         if net > 900 {
-            alerts.append(AlertItem(text: "Rede estimada \(Int(net)) Mbps — acima de 1 GbE. Use 10 GbE ou deixe os quadros só de exibição em baixa banda", critical: net > 1500))
+            alerts.append(AlertItem(key: "net",
+                                    text: "Rede estimada \(Int(net)) Mbps — acima de 1 GbE. Use 2,5/10 GbE ou deixe os quadros só de exibição em baixa banda",
+                                    critical: recording && net > 1500))
         }
+        let nowDate = Date()
         for e in engines {
-            if e.isRecording && e.rt.encDropped > 0 {
-                alerts.append(AlertItem(text: "\(e.config.name): \(e.rt.encDropped) quadros descartados na gravação", critical: false))
+            // quadros descartados: avisa só enquanto o número estiver aumentando
+            if e.isRecording {
+                let n = e.rt.encDropped
+                let prev = dropTrack[e.id]
+                if prev == nil || prev!.count != n { dropTrack[e.id] = (n, nowDate) }
+                if n > 0, let t = dropTrack[e.id], nowDate.timeIntervalSince(t.changedAt) < 15 {
+                    alerts.append(AlertItem(key: "drops:\(e.id)",
+                                            text: "\(e.config.name): perdendo quadros na gravação (\(n) até agora)", critical: false))
+                }
+            } else {
+                dropTrack[e.id] = nil
             }
             if e.isRecording && !e.config.format.isNative && !e.rt.receiving {
-                alerts.append(AlertItem(text: "\(e.config.name): gravando sem sinal", critical: true))
+                alerts.append(AlertItem(key: "nosignal:\(e.id)", text: "\(e.config.name): gravando sem sinal", critical: true))
             }
             if e.isRecording, let err = e.lastError, !err.hasPrefix("Aviso") {
-                alerts.append(AlertItem(text: "\(e.config.name): \(err)", critical: true))
+                alerts.append(AlertItem(key: "err:\(e.id):\(err)", text: "\(e.config.name): \(err)", critical: true))
             }
         }
         s.alerts = alerts
         if case .recording = rehearsal.phase { rehearsal.noteStats(s) }
-        let newCritical = Set(alerts.filter(\.critical).map(\.text)).subtracting(loggedCritical)
-        newCritical.forEach { EventLog.write("ALERTA: \($0)") }
-        loggedCritical = Set(alerts.filter(\.critical).map(\.text))
+        let critKeys = Set(alerts.filter(\.critical).map(\.key))
+        for a in alerts where a.critical && !loggedCritical.contains(a.key) { EventLog.write("ALERTA: \(a.text)") }
+        loggedCritical = critKeys
+        statsStore.prune(active: Set(alerts.map(\.key)))
         if s != statsStore.stats { statsStore.stats = s }
     }
 }

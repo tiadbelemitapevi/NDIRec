@@ -38,7 +38,6 @@ struct ContentView: View {
                 if !win.barsShown {
                     AlertsView(store: model.statsStore, criticalOnly: true)
                         .padding(.top, 10)
-                        .allowsHitTesting(false)
                 }
             } else {
                 VStack(spacing: 0) {
@@ -235,34 +234,59 @@ struct AlertsView: View {
     let criticalOnly: Bool
 
     var body: some View {
-        let items = store.stats.alerts.filter { !criticalOnly || $0.critical }
+        let items = store.visibleAlerts.filter { !criticalOnly || $0.critical }
         VStack(spacing: criticalOnly ? 4 : 0) {
             if !criticalOnly && !model.runtimeOK {
-                banner(model.runtimeMessage, critical: true)
+                banner(text: model.runtimeMessage, critical: true, onClose: nil)
             }
             ForEach(items) { a in
                 if criticalOnly {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.octagon.fill")
                         Text(a.text).font(.system(size: 12, weight: .semibold))
+                        closeButton { store.dismiss(a) }
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
                     .background(Capsule().fill(Color.red.opacity(0.9)))
                     .foregroundStyle(Color.white)
                 } else {
-                    banner(a.text, critical: a.critical)
+                    banner(text: a.text, critical: a.critical) { store.dismiss(a) }
                 }
+            }
+            if !criticalOnly && items.count > 1 {
+                HStack {
+                    Spacer()
+                    Button("Fechar todos os avisos (\(items.count))") { store.dismissAll() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                        .padding(.horizontal, 12).padding(.vertical, 3)
+                }
+                .background(Color.black.opacity(0.55))
             }
         }
     }
 
-    private func banner(_ text: String, critical: Bool) -> some View {
+    private func closeButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .bold))
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.black.opacity(0.25)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Fechar este aviso (volta se ficar mais grave)")
+    }
+
+    private func banner(text: String, critical: Bool, onClose: (() -> Void)?) -> some View {
         HStack {
             Image(systemName: critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
-            Text(text).font(.system(size: 12, weight: .medium))
+            Text(text).font(.system(size: 12, weight: .medium)).lineLimit(2)
             Spacer()
+            if let onClose { closeButton(onClose) }
         }
-        .padding(.horizontal, 12).padding(.vertical, 5)
+        .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 4)
         .background(critical ? Color.red.opacity(0.85) : Color.orange.opacity(0.85))
         .foregroundStyle(Color.white)
     }

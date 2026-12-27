@@ -14,12 +14,10 @@ enum EventLog {
     static func write(_ message: String) {
         let now = Date()
         queue.async {
-            let day = DateFormatter(); day.dateFormat = "yyyy-MM-dd"
-            let time = DateFormatter(); time.dateFormat = "HH:mm:ss"
             let dir = directory
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appendingPathComponent(day.string(from: now) + ".log")
-            let line = "\(time.string(from: now))  \(message)\n"
+            let url = dir.appendingPathComponent(FileNaming.day(now) + ".log")
+            let line = "\(FileNaming.time(now))  \(message)\n"
             guard let data = line.data(using: .utf8) else { return }
             if let h = try? FileHandle(forWritingTo: url) {
                 defer { try? h.close() }

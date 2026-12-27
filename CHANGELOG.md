@@ -2,6 +2,20 @@
 
 Todas as versões do NDI Rec. A mais recente fica no topo.
 
+## [1.1.0] — 2026-12-27
+
+**Pedidos**
+- **Avisos fecháveis:** cada aviso do topo tem um × e há o botão "Fechar todos". Um aviso fechado só volta se ficar mais grave (de atenção para crítico) ou se sumir e reaparecer. As mensagens de erro dos quadros também podem ser fechadas.
+- **Todas as gravações na mesma pasta**, com nomes fáceis de importar no Final Cut: `CAM 1 2026-12-27 18-09-00.mov`. No "Gravar todos", todas as câmeras usam o mesmo horário no nome. As partes saem como `… parte 002.mov` e os WAV como `… A01.wav`. Em Configurações › Organização dá para voltar a separar por dia ou por dia e câmera.
+- **Troca rápida de fonte:** ao passar o mouse sobre o quadro, a fonte atual aparece embaixo do nome. Clique para escolher outra, sem abrir as configurações. O menu também está no botão direito.
+
+**Revisão**
+- Avisos menos insistentes. A CPU alta só gera aviso depois de 5 s seguidos, então picos rápidos não contam. O aviso de quadros descartados aparece só enquanto o número está subindo, não pela gravação inteira. Antes de gravar, as previsões nunca aparecem como críticas.
+- Datas e horas dos nomes de arquivo e do registro de eventos agora têm formato fixo, sem depender do relógio de 12/24 h do macOS.
+- Arquivos com nome repetido agora ganham " (2)" no fim do nome, como no Finder.
+- O receptor NDI deixou de refazer a lista de quadros a cada vídeo recebido, o que reduz o processamento com muitas fontes.
+- O menu de fontes marca a fonte atual, avisa quando a fonte está fora do ar e, durante a gravação, explica que a troca vale ao parar.
+
 ## [1.0.2] — 2026-12-21
 
 - **Novo ícone:** play grafite com o ponto de gravação vermelho, sobre fundo claro no estilo dos apps nativos do macOS. Atualizado no app, na página e no controle pelo celular.

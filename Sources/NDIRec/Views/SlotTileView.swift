@@ -157,32 +157,66 @@ struct SlotTileView: View {
         .padding(8)
     }
 
+    /// Itens do menu de fontes (usado no canto do quadro, no quadro sem sinal e no botão direito).
+    @ViewBuilder private var sourceMenuItems: some View {
+        if engine.isRecording {
+            Text("Gravando: a nova fonte entra quando esta gravação parar")
+            Divider()
+        }
+        if finder.sources.isEmpty {
+            Text("Nenhuma fonte NDI encontrada na rede")
+        }
+        ForEach(finder.sources, id: \.self) { s in
+            Button {
+                model.setSource(engine.id, s)
+            } label: {
+                if s == c.sourceName { Label(s, systemImage: "checkmark") } else { Text(s) }
+            }
+        }
+        if !c.sourceName.isEmpty && !finder.sources.contains(c.sourceName) {
+            Text("\(c.sourceName) (fora do ar)")
+        }
+        Divider()
+        Button("Nenhuma fonte") { model.setSource(engine.id, "") }
+        Button("Mais opções…", action: onEdit)
+    }
+
     private func sourceMenu(title: String) -> some View {
         Menu {
-            if finder.sources.isEmpty {
-                Text("Nenhuma fonte NDI encontrada na rede")
-            }
-            ForEach(finder.sources, id: \.self) { s in
-                Button(s) { model.setSource(engine.id, s) }
-            }
-            Divider()
-            Button("Mais opções…", action: onEdit)
+            sourceMenuItems
         } label: {
             Label(title, systemImage: "list.bullet")
         }
         .fixedSize()
     }
 
+    /// Troca rápida de fonte: aparece no canto, sob o nome, ao passar o mouse.
+    private var quickSourceMenu: some View {
+        Menu {
+            sourceMenuItems
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.left.arrow.right")
+                Text(c.sourceName.isEmpty ? "Escolher fonte" : c.sourceName).lineLimit(1)
+            }
+            .font(.system(size: 10, weight: .medium))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.visible)
+        .fixedSize()
+        .frame(maxWidth: 260, alignment: .leading)
+        .help("Trocar a fonte NDI deste quadro")
+    }
+
     private var nameLabel: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(c.name).font(.system(size: 12, weight: .bold))
             if hovering {
-                Text(c.sourceName.isEmpty ? "sem fonte" : c.sourceName)
-                    .font(.system(size: 10)).opacity(0.8).lineLimit(1)
+                quickSourceMenu
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.55)))
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.6)))
         .foregroundStyle(Color.white)
     }
 
@@ -286,26 +320,26 @@ struct SlotTileView: View {
     }
 
     private func errorPill(_ err: String) -> some View {
-        Text(err)
-            .font(.system(size: 10, weight: .medium))
-            .lineLimit(2)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 4).fill(err.hasPrefix("Aviso") ? Color.orange.opacity(0.85) : Color.red.opacity(0.9)))
-            .foregroundStyle(Color.white)
+        HStack(spacing: 4) {
+            Text(err)
+                .font(.system(size: 10, weight: .medium))
+                .lineLimit(2)
+            Button {
+                engine.lastError = nil
+            } label: {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: 14, height: 14)
+            }
+            .buttonStyle(.plain)
+            .help("Fechar esta mensagem")
+        }
+        .padding(.leading, 6).padding(.trailing, 3).padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 4).fill(err.hasPrefix("Aviso") ? Color.orange.opacity(0.85) : Color.red.opacity(0.9)))
+        .foregroundStyle(Color.white)
     }
 
     @ViewBuilder private var contextItems: some View {
         Menu("Fonte NDI") {
-            ForEach(finder.sources, id: \.self) { s in
-                Button {
-                    model.setSource(engine.id, s)
-                } label: {
-                    if s == c.sourceName { Label(s, systemImage: "checkmark") } else { Text(s) }
-                }
-            }
-            if finder.sources.isEmpty { Text("Nenhuma fonte encontrada") }
-            Divider()
-            Button("Nenhuma") { model.setSource(engine.id, "") }
+            sourceMenuItems
         }
         Menu("Tamanho do quadro") {
             ForEach(TileSizeOption.all) { o in

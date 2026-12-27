@@ -76,6 +76,35 @@ enum AudioCodecChoice: String, Codable, CaseIterable, Identifiable {
     var label: String { self == .pcm24 ? "PCM 24-bit (sem perda)" : "AAC" }
 }
 
+enum FolderLayout: String, Codable, CaseIterable, Identifiable {
+    case single, perDay, perDayAndSlot
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .single: return "Tudo na mesma pasta"
+        case .perDay: return "Uma pasta por dia"
+        case .perDayAndSlot: return "Uma pasta por dia e por câmera"
+        }
+    }
+}
+
+/// Nomes de arquivo previsíveis e fáceis de importar no Final Cut:
+/// "CAM 1 2026-12-27 18-09-00.mov", "… parte 002.mov", "… A01.wav".
+/// Formato fixo (en_US_POSIX): não muda com o relógio 12/24 h do macOS.
+enum FileNaming {
+    private static func formatter(_ f: String) -> DateFormatter {
+        let d = DateFormatter()
+        d.locale = Locale(identifier: "en_US_POSIX")
+        d.timeZone = .current
+        d.dateFormat = f
+        return d
+    }
+    static func stamp(_ date: Date) -> String { formatter("yyyy-MM-dd HH-mm-ss").string(from: date) }
+    static func day(_ date: Date) -> String { formatter("yyyy-MM-dd").string(from: date) }
+    static func time(_ date: Date) -> String { formatter("HH:mm:ss").string(from: date) }
+    static func part(_ n: Int) -> String { String(format: " parte %03d", n) }
+}
+
 enum DestinationMode: String, Codable, CaseIterable, Identifiable {
     case global, custom
     var id: String { rawValue }
@@ -151,8 +180,7 @@ struct AppConfig: Codable {
     var columns: Int = 4
     var primaryPath: String = ""
     var secondaryPath: String = ""
-    var folderPerDay: Bool = true
-    var folderPerSlot: Bool = true
+    var folderLayout: FolderLayout = .single
     var segmentMinutes: Int = 0
     var webEnabled: Bool = true
     var webPort: Int = 8090
@@ -187,8 +215,7 @@ struct AppConfig: Codable {
         columns = try c.decodeIfPresent(Int.self, forKey: .columns) ?? d.columns
         primaryPath = try c.decodeIfPresent(String.self, forKey: .primaryPath) ?? d.primaryPath
         secondaryPath = try c.decodeIfPresent(String.self, forKey: .secondaryPath) ?? d.secondaryPath
-        folderPerDay = try c.decodeIfPresent(Bool.self, forKey: .folderPerDay) ?? d.folderPerDay
-        folderPerSlot = try c.decodeIfPresent(Bool.self, forKey: .folderPerSlot) ?? d.folderPerSlot
+        folderLayout = try c.decodeIfPresent(FolderLayout.self, forKey: .folderLayout) ?? d.folderLayout
         segmentMinutes = try c.decodeIfPresent(Int.self, forKey: .segmentMinutes) ?? d.segmentMinutes
         webEnabled = try c.decodeIfPresent(Bool.self, forKey: .webEnabled) ?? d.webEnabled
         webPort = try c.decodeIfPresent(Int.self, forKey: .webPort) ?? d.webPort

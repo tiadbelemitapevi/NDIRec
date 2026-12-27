@@ -46,6 +46,7 @@ final class SourceReceiver {
 
     private let lock = NSLock()
     private var subs: [ObjectIdentifier: Sub] = [:]
+    private var subsVersion = 0          // muda a cada entrada/saída de quadro
     private var threadAlive = false
 
     // só na thread de recepção
@@ -68,6 +69,7 @@ final class SourceReceiver {
     func set(_ slot: SlotEngine, needsFull: Bool) {
         lock.lock()
         subs[ObjectIdentifier(slot)] = Sub(slot: slot, needsFull: needsFull)
+        subsVersion &+= 1
         let spawn = !threadAlive
         if spawn { threadAlive = true }
         lock.unlock()
@@ -84,6 +86,7 @@ final class SourceReceiver {
     func remove(_ slot: SlotEngine) -> Bool {
         lock.lock(); defer { lock.unlock() }
         subs.removeValue(forKey: ObjectIdentifier(slot))
+        subsVersion &+= 1
         return subs.isEmpty
     }
 
@@ -96,16 +99,24 @@ final class SourceReceiver {
         var connections = 0
         var dropped: Int64 = 0
 
+        // lista de quadros em cache: só é refeita quando alguém entra ou sai
+        var seenVersion = -1
+        var slots: [SlotEngine] = []
+        var bw: Int32 = 0
+
         while true {
             lock.lock()
-            subs = subs.filter { $0.value.slot != nil }
+            if subsVersion != seenVersion {
+                subs = subs.filter { $0.value.slot != nil }
+                seenVersion = subsVersion
+                slots = subs.values.compactMap { $0.slot }
+                bw = subs.values.contains { $0.needsFull } ? 100 : 0
+            }
             if subs.isEmpty {
                 threadAlive = false
                 lock.unlock()
                 break
             }
-            let slots = subs.values.compactMap { $0.slot }
-            let bw: Int32 = subs.values.contains { $0.needsFull } ? 100 : 0
             lock.unlock()
 
             let now = CFAbsoluteTimeGetCurrent()

@@ -211,8 +211,11 @@ struct SettingsView: View {
                     FolderField(title: "Redundância", path: $draft.secondaryPath, placeholder: "desligada")
                     Text("Com redundância, cada arquivo é gravado nos dois locais ao mesmo tempo (a codificação é feita uma vez só). Use discos diferentes.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Toggle("Criar pasta por dia", isOn: $draft.folderPerDay)
-                    Toggle("Criar pasta por slot", isOn: $draft.folderPerSlot)
+                    Picker("Organização", selection: $draft.folderLayout) {
+                        ForEach(FolderLayout.allCases) { Text($0.label).tag($0) }
+                    }
+                    Text("Nome dos arquivos: \"CAM 1 2026-12-27 18-09-00.mov\". No \"Gravar todos\", todas as câmeras usam o mesmo horário no nome; com a divisão ligada, as partes saem como \"… parte 002.mov\".")
+                        .font(.caption).foregroundStyle(.secondary)
                     Picker("Dividir arquivos a cada", selection: $draft.segmentMinutes) {
                         Text("Não dividir").tag(0)
                         ForEach([5, 10, 15, 30, 60], id: \.self) { Text("\($0) min").tag($0) }

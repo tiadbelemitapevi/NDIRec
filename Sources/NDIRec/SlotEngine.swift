@@ -225,11 +225,6 @@ final class SlotEngine: ObservableObject, Identifiable {
         return wantedSource
     }
 
-    var receivesFullBandwidth: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return wantedBandwidth == 100
-    }
-
     // MARK: Ciclo de vida
 
     func start() {
