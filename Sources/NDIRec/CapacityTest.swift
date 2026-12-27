@@ -16,6 +16,8 @@ final class CapacityTest: ObservableObject {
         var h26xFormat: RecordFormat
         var proResHardware: Bool?
         var h26xHardware: Bool?
+        var proResStreams = 0
+        var h26xStreams = 0
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -32,11 +34,14 @@ final class CapacityTest: ObservableObject {
 
     static let width = 1920
     static let height = 1080
-    static let warmup: Double = 2
-    static let measureSeconds: Double = 8
-    static let proResStreams = 12
-    static let h26xStreams = 8
-    static var totalSeconds: Double { 2 * (warmup + measureSeconds) }
+    static let warmup: Double = 1.5
+    static let measureSeconds: Double = 4
+    /// Rampa de fluxos simultâneos: sobe até o total parar de crescer (motor no limite).
+    static let proResSteps = [6, 12, 18, 24, 32]
+    static let h26xSteps = [4, 8, 12, 16, 24, 32]
+    /// Ganho mínimo para continuar subindo (abaixo disso o motor já está no teto).
+    static let minGain = 0.05
+    static var totalSeconds: Double { Double(proResSteps.count + h26xSteps.count) * (warmup + measureSeconds) }
 
     func cancel() {
         lock.lock(); _cancelled = true; lock.unlock()
@@ -55,11 +60,12 @@ final class CapacityTest: ObservableObject {
                 DispatchQueue.main.async { self.phase = .failed("Não foi possível criar os quadros de teste") }
                 return
             }
-            let pr = self.measure(format: proRes, bitrate: 0, streams: Self.proResStreams,
-                                  frames: frames, base: 0, span: 0.5)
+            let prShare = Double(Self.proResSteps.count) / Double(Self.proResSteps.count + Self.h26xSteps.count)
+            let pr = self.ramp(format: proRes, bitrate: 0, steps: Self.proResSteps,
+                               frames: frames, base: 0, span: prShare)
             let hx = self.cancelled ? nil
-                : self.measure(format: h26x, bitrate: bitrate, streams: Self.h26xStreams,
-                               frames: frames, base: 0.5, span: 0.5)
+                : self.ramp(format: h26x, bitrate: bitrate, steps: Self.h26xSteps,
+                            frames: frames, base: prShare, span: 1 - prShare)
             let wasCancelled = self.cancelled
             DispatchQueue.main.async {
                 if wasCancelled {
@@ -71,7 +77,8 @@ final class CapacityTest: ObservableObject {
                 self.phase = (pr == nil && hx == nil) ? .failed("O codificador não iniciou") : .done
                 self.status = "Concluído"
                 completion(Result(proRes: pr?.mpx, h26x: hx?.mpx, proResFormat: proRes, h26xFormat: h26x,
-                                  proResHardware: pr?.hw, h26xHardware: hx?.hw))
+                                  proResHardware: pr?.hw, h26xHardware: hx?.hw,
+                                  proResStreams: pr?.streams ?? 0, h26xStreams: hx?.streams ?? 0))
             }
         }
     }
@@ -83,18 +90,57 @@ final class CapacityTest: ObservableObject {
         var value: Int { lock.lock(); defer { lock.unlock() }; return n }
     }
 
-    /// Mede a vazão máxima de um formato: N fluxos em paralelo, até 4 quadros dentro de cada codificador.
-    private func measure(format: RecordFormat, bitrate: Double, streams: Int, frames: [CVPixelBuffer],
-                         base: Double, span: Double) -> (mpx: Double, hw: Bool?)? {
+    /// Rampa: mede com N fluxos, soma mais fluxos e mede de novo, até o total parar de subir.
+    /// Assim o resultado é o limite do MOTOR, não do número de fluxos do teste.
+    /// Só usa codificadores de hardware se o primeiro for de hardware (não mistura com software).
+    private func ramp(format: RecordFormat, bitrate: Double, steps: [Int], frames: [CVPixelBuffer],
+                      base: Double, span: Double) -> (mpx: Double, hw: Bool?, streams: Int)? {
         var encoders: [VideoEncoder] = []
-        for _ in 0..<streams {
-            // fps 0: sem "taxa esperada" — o codificador não se limita a 60 quadros/s por fluxo
-            guard let e = try? VideoEncoder(width: Self.width, height: Self.height, format: format,
-                                            bitrateMbps: bitrate, fps: 0) else { break }
-            encoders.append(e)
+        var hw: Bool?
+        var best = 0.0, bestStreams = 0
+        let stepSpan = span / Double(steps.count)
+        defer {
+            for e in encoders { e.complete(); e.invalidate() }
         }
-        guard !encoders.isEmpty else { return nil }
+        for (k, target) in steps.enumerated() {
+            if cancelled { return nil }
+            var limitReached = false
+            while encoders.count < target {
+                // fps 0: sem "taxa esperada" — o codificador não se limita a 60 quadros/s por fluxo
+                guard let e = try? VideoEncoder(width: Self.width, height: Self.height, format: format,
+                                                bitrateMbps: bitrate, fps: 0) else { limitReached = true; break }
+                if encoders.isEmpty { hw = e.isHardware }
+                if hw == true && e.isHardware == false {
+                    // acabaram as sessões de hardware: não mistura com codificação por software
+                    e.invalidate()
+                    limitReached = true
+                    break
+                }
+                encoders.append(e)
+            }
+            if encoders.isEmpty { return nil }
+            if limitReached && encoders.count <= bestStreams { break }
+            // timestamps sempre crescentes entre etapas (cada etapa começa bem à frente)
+            let mpx = window(encoders, frames: frames, label: format.label, ptsBase: Int64(k + 1) * 10_000_000,
+                             base: base + stepSpan * Double(k), span: stepSpan)
+            if cancelled { return nil }
+            EventLog.write(String(format: "Teste de capacidade — %@ com %d fluxos: %.0f Mpx/s (%.0f quadros/s por fluxo)",
+                                  format.label, encoders.count, mpx,
+                                  mpx / (Double(Self.width * Self.height) / 1e6) / Double(encoders.count)))
+            let gain = best > 0 ? (mpx - best) / best : 1
+            if mpx > best { best = mpx; bestStreams = encoders.count }
+            if gain < Self.minGain || limitReached { break }   // o total parou de subir: é o teto
+        }
+        guard best > 0 else { return nil }
+        EventLog.write(String(format: "Teste de capacidade — %@: teto %.0f Mpx/s com %d fluxos (%@)",
+                              format.label, best, bestStreams, hw == false ? "software" : "hardware"))
+        return (best, hw, bestStreams)
+    }
 
+    /// Uma janela de medição: todos os codificadores ao mesmo tempo, cada um na sua thread,
+    /// com até 4 quadros dentro de cada codificador. Retorna Mpx/s.
+    private func window(_ encoders: [VideoEncoder], frames: [CVPixelBuffer], label: String, ptsBase: Int64,
+                        base: Double, span: Double) -> Double {
         let counter = Counter()
         let t0 = CFAbsoluteTimeGetCurrent()
         let mStart = t0 + Self.warmup
@@ -110,9 +156,8 @@ final class CapacityTest: ObservableObject {
             }
         }
 
-        // progresso na tela a cada 0,25 s, com a vazão parcial
         let mpxPerFrame = Double(Self.width * Self.height) / 1e6
-        let label = format.label
+        let n = encoders.count
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now(), repeating: 0.25)
         timer.setEventHandler { [weak self] in
@@ -120,41 +165,40 @@ final class CapacityTest: ObservableObject {
             let now = CFAbsoluteTimeGetCurrent()
             self.progress = base + span * min(1, (now - t0) / (Self.warmup + Self.measureSeconds))
             if now < mStart {
-                self.status = "\(label): aquecendo \(encoders.count) fluxos…"
+                self.status = "\(label): \(n) fluxos, aquecendo…"
             } else {
                 let partial = Double(counter.value) * mpxPerFrame / max(0.1, min(now, mEnd) - mStart)
-                self.status = "\(label): \(Int(partial)) Mpx/s"
+                self.status = "\(label): \(n) fluxos · \(Int(partial)) Mpx/s"
             }
         }
         timer.resume()
 
-        DispatchQueue.concurrentPerform(iterations: encoders.count) { i in
-            let e = encoders[i]
-            let sem = sems[i]
-            var n: Int64 = 0
-            while CFAbsoluteTimeGetCurrent() < mEnd && !self.cancelled {
-                if sem.wait(timeout: .now() + 2) == .timedOut { break }
-                let pb = frames[Int((n + Int64(i)) % Int64(frames.count))]
-                if !e.encode(pb, pts: CMTime(value: n, timescale: 60), duration: CMTime(value: 1, timescale: 60)) {
-                    sem.signal()
-                    break
+        // uma thread por codificador (concurrentPerform limitaria ao número de núcleos)
+        let group = DispatchGroup()
+        for i in 0..<n {
+            group.enter()
+            let e = encoders[i], sem = sems[i]
+            let th = Thread { [weak self] in
+                defer { group.leave() }
+                var k: Int64 = ptsBase
+                while CFAbsoluteTimeGetCurrent() < mEnd && !(self?.cancelled ?? true) {
+                    if sem.wait(timeout: .now() + 2) == .timedOut { break }
+                    let pb = frames[Int((k + Int64(i)) % Int64(frames.count))]
+                    if !e.encode(pb, pts: CMTime(value: k, timescale: 60), duration: CMTime(value: 1, timescale: 60)) {
+                        sem.signal()
+                        break
+                    }
+                    k += 1
                 }
-                n += 1
             }
+            th.qualityOfService = .userInitiated
+            th.start()
         }
+        group.wait()
         timer.cancel()
-        let hw = encoders.first?.isHardware
-        for e in encoders {
-            e.complete()
-            e.invalidate()
-        }
-        if cancelled { return nil }
-        let mpx = Double(counter.value) * mpxPerFrame / Self.measureSeconds
-        EventLog.write(String(format: "Teste de capacidade — %@: %.0f Mpx/s (%d fluxos, %.0f quadros/s por fluxo, %@)",
-                              format.label, mpx, encoders.count,
-                              Double(counter.value) / Self.measureSeconds / Double(encoders.count),
-                              hw == false ? "software" : "hardware"))
-        return (mpx, hw)
+        // esvazia o que ficou dentro dos codificadores antes da próxima etapa
+        for e in encoders { e.complete() }
+        return Double(counter.value) * mpxPerFrame / Self.measureSeconds
     }
 
     /// Quadros 1080p UYVY (o mesmo formato que chega do NDI), com degradê e ruído de câmera

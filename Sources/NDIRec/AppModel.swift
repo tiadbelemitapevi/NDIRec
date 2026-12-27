@@ -234,10 +234,12 @@ final class AppModel: ObservableObject {
             if let v = r.proRes, v > 0 {
                 self.config.capacityProResMpx = v
                 self.config.capacityProResFormat = r.proResFormat.label + (r.proResHardware == false ? " (software)" : "")
+                    + ", \(r.proResStreams) fluxos"
             }
             if let v = r.h26x, v > 0 {
                 self.config.capacityH26xMpx = v
                 self.config.capacityH26xFormat = r.h26xFormat.label + (r.h26xHardware == false ? " (software)" : "")
+                    + ", \(r.h26xStreams) fluxos"
             }
             self.config.capacityChip = Estimator.chipName
             self.config.capacityTestedAt = Date().timeIntervalSince1970

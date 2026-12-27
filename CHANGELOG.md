@@ -2,6 +2,13 @@
 
 Todas as versões do NDI Rec. A mais recente fica no topo.
 
+## [1.4.1] — 2026-12-27
+
+- **Teste de capacidade em rampa:** em vez de um número fixo de fluxos, o teste começa com poucos e vai somando (ProRes de 6 até 32 fluxos, H.264/HEVC de 4 até 32) até o total parar de subir, que é o limite real do motor. Antes, o H.264 podia sair abaixo do real porque cada fluxo andava perto do tempo real.
+- Cada fluxo agora roda na sua própria thread. Antes, com mais fluxos que núcleos, uma parte deles esperava a vez.
+- Se acabarem as sessões de hardware, o teste para ali e não mistura com codificação por software.
+- O resultado mostra com quantos fluxos o teto foi atingido. O registro de eventos traz cada etapa da rampa.
+
 ## [1.4.0] — 2026-12-27
 
 **Teste de capacidade (teto real de codificação)**

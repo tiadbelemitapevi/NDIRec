@@ -290,7 +290,7 @@ struct CapacityTestView: View {
                 }
             }
             if !compact {
-                Text("O teste dura cerca de \(Int(CapacityTest.totalSeconds)) segundos. Ele usa o mesmo codificador e as mesmas configurações da gravação, com \(CapacityTest.proResStreams) fluxos 1080p ProRes e \(CapacityTest.h26xStreams) de H.264/HEVC ao mesmo tempo, até os motores não darem mais conta. O resultado vira o teto (100%) do percentual. Só roda com nada gravando; não use durante um evento.")
+                Text("O teste leva até \(Int(CapacityTest.totalSeconds)) segundos e usa o mesmo codificador e as mesmas configurações da gravação. Ele começa com poucos fluxos 1080p e vai somando até o total parar de subir, que é o limite real dos motores. O resultado vira o teto (100%) do percentual. Só roda com nada gravando; não use durante um evento.")
                     .foregroundStyle(.secondary)
             }
         }
