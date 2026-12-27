@@ -299,23 +299,46 @@ struct AlertsView: View {
 struct BottomBarView: View {
     @ObservedObject var stats: StatsStore
     @EnvironmentObject var model: AppModel
+    @State private var showMonitor = false
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(compact: false)
+            row(compact: true)
+        }
+        .font(.system(size: 11).monospacedDigit())
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Color(white: 0.09).opacity(model.config.immersive ? 0.9 : 1))
+        .foregroundStyle(Color.white)
+        .popover(isPresented: $showMonitor, arrowEdge: .top) {
+            SystemMonitorView(stats: stats).environmentObject(model)
+        }
+    }
+
+    private func row(compact: Bool) -> some View {
         let s = stats.stats
-        HStack(spacing: 14) {
+        let t = s.tel
+        return HStack(spacing: 12) {
             Text(s.forecastMode ? "PREVISÃO" : "GRAVANDO")
                 .font(.system(size: 10, weight: .bold))
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 4).fill(s.forecastMode ? Color.gray.opacity(0.35) : Color.red))
-                .help(s.forecastMode ? "Estimativa considerando todos os quadros prontos para gravar" : "Valores das gravações em andamento")
+                .help(s.forecastMode ? "Previsão considerando todos os quadros prontos para gravar" : "Valores medidos das gravações em andamento")
             ForEach(s.volumes) { v in
                 HStack(spacing: 4) {
                     Image(systemName: "internaldrive")
-                    Text("\(v.name): \(formatBytes(v.freeBytes)) livres · \(Int(v.writeMbps)) Mbps · cabe \(formatHoursMinutes(v.remainingSec))")
+                    Text(compact
+                         ? "\(v.name) \(formatHoursMinutes(v.remainingSec))"
+                         : "\(v.name): \(formatBytes(v.freeBytes)) · \(v.measured ? "" : "≈ ")\(formatMBps(fromMbps: v.writeMbps)) · cabe \(formatHoursMinutes(v.remainingSec))")
                 }
                 .foregroundStyle(v.remainingSec < 3600 ? Color.orange : Color.white)
+                .help("\(formatBytes(v.freeBytes)) livres agora. " + (v.measured
+                      ? "Taxa medida: crescimento real dos arquivos (e queda do espaço livre, se outros apps gravam no mesmo disco)."
+                      : "Taxa prevista para os quadros prontos para gravar."))
             }
-            if s.volumes.isEmpty {
+            if s.volumes.isEmpty && !compact {
                 Text("Nenhum quadro pronto para gravar").foregroundStyle(Color.gray)
             }
             Spacer(minLength: 8)
@@ -323,27 +346,46 @@ struct BottomBarView: View {
                 Button {
                     model.toggleMonitor(id)
                 } label: {
-                    Label("Ouvindo \(name)", systemImage: "headphones")
+                    Label(compact ? name : "Ouvindo \(name)", systemImage: "headphones")
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.green)
                 .help("Clique para parar de ouvir")
             }
-            Text("CPU Mac \(Int(s.systemCPU))% · app \(Int(s.appCPU))%")
-                .foregroundStyle(s.systemCPU > 85 ? Color.orange : Color.white)
-                .help("Uso total do Mac (\(Estimator.performanceCores) núcleos de desempenho + \(Estimator.efficiencyCores) de eficiência) e do NDI Rec")
-            Text("Rede ≈ \(Int(s.networkMbps)) Mbps")
-                .foregroundStyle(s.networkMbps > 900 ? Color.orange : Color.white)
-            if s.proResLoad > 0 {
-                Text("ProRes \(Int(s.proResLoad * 100))%")
-                    .foregroundStyle(s.proResLoad > 1 ? Color.orange : Color.white)
-                    .help("Carga estimada do codificador ProRes deste Mac")
+            Button {
+                showMonitor.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    CoreBarsView(cores: t.cores)
+                    Text("CPU \(Int(s.systemCPU))%").foregroundStyle(s.systemCPU > 85 ? Color.orange : Color.white)
+                    if !compact {
+                        Text("app \(Int(s.appCPU.rounded()))%").opacity(0.75)
+                    }
+                    if let g = t.gpu {
+                        Text("GPU \(Int(g))%").foregroundStyle(g > 90 ? Color.orange : Color.white)
+                    }
+                    if !compact && t.memTotal > 0 {
+                        Text("Mem \(formatGB(t.memUsed))/\(formatGB(t.memTotal))")
+                            .foregroundStyle(t.memPressure >= 2 ? Color.orange : Color.white)
+                    }
+                    let link = s.linkMbps > 0 ? s.linkMbps : 1000
+                    let netShown = s.forecastMode ? s.networkForecastMbps : s.networkMbps
+                    Text(compact ? "↓\(Int(s.networkMbps))" : "Rede ↓ \(formatMbps(s.networkMbps))\(s.forecastMode && s.networkForecastMbps > s.networkMbps + 1 ? " (gravando ≈ \(formatMbps(s.networkForecastMbps)))" : "")")
+                        .foregroundStyle(netShown > 0.8 * link ? Color.orange : Color.white)
+                    if s.proRes.streams > 0 {
+                        Text("ProRes \(Int(s.proRes.load * 100))%").foregroundStyle(s.proRes.load > 1 ? Color.orange : Color.white)
+                    }
+                    if s.h26x.streams > 0 {
+                        Text("H.26x \(Int(s.h26x.load * 100))%").foregroundStyle(s.h26x.load > 1 ? Color.orange : Color.white)
+                    }
+                }
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(showMonitor ? 0.15 : 0.06)))
+                .contentShape(Rectangle())
             }
-            if s.h26xLoad > 0 {
-                Text("H.264/HEVC \(Int(s.h26xLoad * 100))%")
-                    .foregroundStyle(s.h26xLoad > 1 ? Color.orange : Color.white)
-            }
-            if !model.webURL.isEmpty {
+            .buttonStyle(.plain)
+            .help("Monitor do Mac medido a cada segundo: núcleos de eficiência (E) e desempenho (P), GPU, memória, rede e discos. Clique para ver os detalhes.")
+            if !model.webURL.isEmpty && !compact {
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.webURL, forType: .string)
@@ -355,13 +397,12 @@ struct BottomBarView: View {
                 .help("Controle pelo celular — clique para copiar o endereço")
             }
         }
-        .font(.system(size: 11).monospacedDigit())
-        .lineLimit(1)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color(white: 0.09).opacity(model.config.immersive ? 0.9 : 1))
-        .foregroundStyle(Color.white)
     }
+}
+
+func formatGB(_ bytes: UInt64) -> String {
+    let g = Double(bytes) / 1_073_741_824
+    return g >= 10 ? "\(Int(g.rounded())) GB" : String(format: "%.1f GB", g).replacingOccurrences(of: ".", with: ",")
 }
 
 // MARK: - Grade do multiview

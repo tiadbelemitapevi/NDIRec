@@ -9,9 +9,17 @@ let package = Package(
             name: "CNDI",
             path: "Sources/CNDI"
         ),
+        .target(
+            name: "CSys",
+            path: "Sources/CSys",
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("CoreFoundation"),
+            ]
+        ),
         .executableTarget(
             name: "NDIRec",
-            dependencies: ["CNDI"],
+            dependencies: ["CNDI", "CSys"],
             path: "Sources/NDIRec",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -22,6 +30,8 @@ let package = Package(
                 .linkedFramework("VideoToolbox"),
                 .linkedFramework("Accelerate"),
                 .linkedFramework("Network"),
+                .linkedFramework("IOKit"),
+                .linkedFramework("SystemConfiguration"),
             ]
         ),
     ]

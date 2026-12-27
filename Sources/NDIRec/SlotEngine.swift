@@ -403,6 +403,25 @@ final class SlotEngine: ObservableObject, Identifiable {
         }
     }
 
+    /// Arquivos sendo gravados agora (para medir a taxa real).
+    func activeRecordingFiles() -> [URL] {
+        lock.lock()
+        let s = session, n = native
+        lock.unlock()
+        return (s?.activeFiles ?? []) + (n?.activeFiles ?? [])
+    }
+
+    /// Contadores reais do codificador (nil se não está codificando).
+    func encoderCounters() -> RecordingSession.EncoderCounters? {
+        lock.lock()
+        let s = session
+        lock.unlock()
+        return s?.encoderCounters
+    }
+
+    /// Taxa de gravação MEDIDA (Mbps por destino), atualizada pelo app a cada segundo.
+    @Published var measuredMbps: Double?
+
     /// Plano de áudio com o formato que a fonte está enviando agora (nil se ainda não chegou áudio).
     func currentAudioPlan() -> AudioPlan? {
         lock.lock()

@@ -249,6 +249,9 @@ final class FileWriter {
     private var nextTC: CMTime = .zero
     private var lastVideoEnd: CMTime = .invalid
 
+    /// Arquivo de vídeo + WAV por canal (para medir a taxa real de gravação).
+    var outputURLs: [URL] { [url] + wavFiles.map(\.url) }
+
     init(url: URL, fileType: AVFileType, videoFormat: CMFormatDescription,
          audio: AudioPlan?, wavBase: URL?, timecode: TimecodeInfo?) throws {
         self.url = url

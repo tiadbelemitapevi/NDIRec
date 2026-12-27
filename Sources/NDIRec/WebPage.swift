@@ -78,8 +78,8 @@ async function load(){
   const s = await r.json();
   document.getElementById('dot').className = 'dot' + (s.recording ? ' on' : '');
   document.getElementById('clock').textContent = new Date().toLocaleTimeString();
-  const vols = s.volumes.map(v => `${esc(v.name)}: ${v.free} livres · ${v.mbps} Mbps · cabe ${v.remaining}`).join('<br>');
-  document.getElementById('meta').innerHTML = (s.forecast ? 'Previsão (slots armados)<br>' : 'Gravando<br>') + vols + `<br>CPU do Mac ${s.cpu}% (app ${s.appCpu}%) · Rede ≈ ${s.network} Mbps`;
+  const vols = s.volumes.map(v => `${esc(v.name)}: ${v.free} livres · ${v.measured ? '' : '≈ '}${v.mbs} MB/s · cabe ${v.remaining}`).join('<br>');
+  document.getElementById('meta').innerHTML = (s.forecast ? 'Previsão (slots armados)<br>' : 'Gravando<br>') + vols + `<br>CPU ${s.cpu}% (E ${s.cpuE}% · P ${s.cpuP}%) · app ${s.appCpu}%` + (s.gpu >= 0 ? ` · GPU ${s.gpu}%` : '') + `<br>Memória ${s.memUsed} de ${s.memTotal} · Rede ↓ ${s.network} Mbps` + (s.forecast && s.networkForecast > s.network ? ` (ao gravar ≈ ${s.networkForecast})` : '');
   document.getElementById('alerts').innerHTML = s.alerts.map(a => `<div class="${a.critical?'crit':''}">${esc(a.text)}</div>`).join('');
   const showThumbs = document.getElementById('thumbs').checked;
   tick++;

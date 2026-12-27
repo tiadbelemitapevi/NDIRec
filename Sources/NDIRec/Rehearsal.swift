@@ -53,7 +53,10 @@ final class RehearsalController: ObservableObject {
     var deleteAfter = true
     var testFolders: [URL] = []
     var maxSystemCPU: Double = 0
+    var maxPerfCPU: Double = 0
+    var maxGPU: Double = 0
     var maxNetwork: Double = 0
+    var linkMbps: Double = 0
     var maxProRes: Double = 0
     var maxH26x: Double = 0
     var timer: DispatchWorkItem?
@@ -68,12 +71,15 @@ final class RehearsalController: ObservableObject {
         summary = []
         overall = .ok
         testFolders = []
-        maxSystemCPU = 0; maxNetwork = 0; maxProRes = 0; maxH26x = 0
+        maxSystemCPU = 0; maxPerfCPU = 0; maxGPU = 0; maxNetwork = 0; linkMbps = 0; maxProRes = 0; maxH26x = 0
     }
 
     func noteStats(_ s: GlobalStats) {
         maxSystemCPU = max(maxSystemCPU, s.systemCPU)
+        maxPerfCPU = max(maxPerfCPU, s.tel.perfAvg)
+        maxGPU = max(maxGPU, s.tel.gpu ?? 0)
         maxNetwork = max(maxNetwork, s.networkMbps)
+        if s.linkMbps > 0 { linkMbps = s.linkMbps }
         maxProRes = max(maxProRes, s.proResLoad)
         maxH26x = max(maxH26x, s.h26xLoad)
     }

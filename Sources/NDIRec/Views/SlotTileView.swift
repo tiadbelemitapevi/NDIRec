@@ -271,9 +271,16 @@ struct SlotTileView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(infoLine).font(.system(size: 10).monospacedDigit())
                 if c.mode == .record && !c.sourceName.isEmpty {
-                    let mbps = Estimator.slotWriteMbps(c, rt: engine.rt)
-                    Text(String(format: "%@ · ≈ %.0f Mbps · %.0f GB/h", c.format.shortLabel, mbps, Estimator.gbPerHour(mbps)))
+                    let r = model.bestSlotMbps(engine)
+                    let live = engine.isRecording && engine.measuredMbps != nil
+                    Text(String(format: "%@ · %@ %.0f Mbps · %.0f GB/h%@", c.format.shortLabel,
+                                live ? "medido" : (r.measured ? "medido antes" : "≈"),
+                                r.mbps, Estimator.gbPerHour(r.mbps),
+                                model.destinationRoots(for: c).count > 1 ? " por destino" : ""))
                         .font(.system(size: 10).monospacedDigit()).opacity(0.75)
+                        .help(live ? "Taxa real: crescimento dos arquivos nos últimos 20 s"
+                                   : (r.measured ? "Medido numa gravação anterior com o mesmo formato e resolução"
+                                                 : "Estimativa pelas tabelas de ProRes/NDI"))
                 }
                 if engine.rt.encDropped > 0 {
                     Text("\(engine.rt.encDropped) quadros descartados").font(.system(size: 10)).foregroundStyle(Color.orange)

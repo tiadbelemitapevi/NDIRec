@@ -140,15 +140,23 @@ final class WebServer {
         }
         let vols: [[String: Any]] = m.stats.volumes.map { (v) -> [String: Any] in
             ["name": v.name, "free": formatBytes(v.freeBytes),
-             "mbps": Int(v.writeMbps), "remaining": formatHoursMinutes(v.remainingSec)]
+             "mbps": Int(v.writeMbps), "mbs": Int((v.writeMbps / 8).rounded()),
+             "measured": v.measured, "remaining": formatHoursMinutes(v.remainingSec)]
         }
+        let t = m.stats.tel
         let alerts: [[String: Any]] = m.stats.alerts.map { (a) -> [String: Any] in ["text": a.text, "critical": a.critical] }
         let obj: [String: Any] = [
             "recording": m.isAnyRecording,
             "forecast": m.stats.forecastMode,
             "cpu": Int(m.stats.systemCPU),
+            "cpuE": Int(t.effAvg),
+            "cpuP": Int(t.perfAvg),
             "appCpu": Int(m.stats.appCPU),
+            "gpu": t.gpu.map { Int($0) } ?? -1,
+            "memUsed": formatBytes(Int64(t.memUsed)),
+            "memTotal": formatBytes(Int64(t.memTotal)),
             "network": Int(m.stats.networkMbps),
+            "networkForecast": Int(m.stats.networkForecastMbps),
             "slots": slots,
             "volumes": vols,
             "alerts": alerts,

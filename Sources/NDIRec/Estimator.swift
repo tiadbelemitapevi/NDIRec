@@ -108,48 +108,13 @@ enum Estimator {
     static var h26xCapacityMpx: Double { [1000, 1500, 2500, 5000][tier] }
 }
 
-/// Uso de CPU do Mac inteiro (todos os núcleos), em %.
-struct SystemCPUMeter {
-    private var last: (busy: UInt64, total: UInt64)?
-
-    mutating func sample() -> Double {
-        var info = host_cpu_load_info()
-        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.stride / MemoryLayout<integer_t>.stride)
-        let kr = withUnsafeMutablePointer(to: &info) { ptr in
-            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
-            }
-        }
-        guard kr == KERN_SUCCESS else { return 0 }
-        let user = UInt64(info.cpu_ticks.0), sys = UInt64(info.cpu_ticks.1)
-        let idle = UInt64(info.cpu_ticks.2), nice = UInt64(info.cpu_ticks.3)
-        let busy = user + sys + nice
-        let total = busy + idle
-        defer { last = (busy, total) }
-        guard let l = last, total > l.total else { return 0 }
-        return Double(busy &- l.busy) / Double(total &- l.total) * 100
-    }
-}
-
-/// Uso de CPU do próprio processo (média em todos os núcleos).
-struct CPUMeter {
-    private var lastWall = CFAbsoluteTimeGetCurrent()
-    private var lastCPU = CPUMeter.cpuTime()
-
+/// Tempo de CPU do próprio processo (getrusage, em segundos).
+enum CPUMeter {
     static func cpuTime() -> Double {
         var u = rusage()
         getrusage(RUSAGE_SELF, &u)
         return Double(u.ru_utime.tv_sec) + Double(u.ru_utime.tv_usec) / 1e6
             + Double(u.ru_stime.tv_sec) + Double(u.ru_stime.tv_usec) / 1e6
-    }
-
-    mutating func sample() -> Double {
-        let now = CFAbsoluteTimeGetCurrent()
-        let c = CPUMeter.cpuTime()
-        let dt = now - lastWall
-        defer { lastWall = now; lastCPU = c }
-        guard dt > 0 else { return 0 }
-        return (c - lastCPU) / dt / Double(ProcessInfo.processInfo.activeProcessorCount) * 100
     }
 }
 

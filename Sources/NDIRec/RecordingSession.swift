@@ -48,6 +48,39 @@ final class RecordingSession {
     private var inFlight = 0         // quadros dentro do codificador
     private var _dropped = 0
     private var _hw: Bool?
+    // medições reais do codificador
+    private var _encFrames: Int64 = 0
+    private var _encMpx: Double = 0
+    private var _latencyMs: Double = 0
+    private var _maxInFlightSeen = 0
+    private var submitTimes: [CFAbsoluteTime] = []
+    private var curMpx: Double = 0
+    private var _files: [URL] = []
+
+    /// Contadores acumulados (o app calcula Mpx/s pela diferença a cada segundo).
+    struct EncoderCounters {
+        var frames: Int64
+        var mpx: Double
+        var latencyMs: Double
+        var inFlight: Int
+        var maxInFlight: Int
+        var hardware: Bool?
+        var format: RecordFormat
+    }
+
+    var encoderCounters: EncoderCounters {
+        statLock.lock(); defer { statLock.unlock() }
+        let c = EncoderCounters(frames: _encFrames, mpx: _encMpx, latencyMs: _latencyMs,
+                                inFlight: inFlight, maxInFlight: _maxInFlightSeen, hardware: _hw, format: plan.format)
+        _maxInFlightSeen = inFlight
+        return c
+    }
+
+    /// Arquivos sendo escritos agora (vídeo + WAV), para medir a taxa real de gravação.
+    var activeFiles: [URL] {
+        statLock.lock(); defer { statLock.unlock() }
+        return _files
+    }
 
     var droppedFrames: Int {
         statLock.lock(); defer { statLock.unlock() }
@@ -117,6 +150,7 @@ final class RecordingSession {
             if let old = encoder {
                 old.complete()
                 old.invalidate()
+                statLock.lock(); submitTimes.removeAll(); statLock.unlock()
                 // enfileirado depois das últimas amostras do codificador antigo
                 queue.async { self.forceNewSegment = true }
             }
@@ -125,7 +159,18 @@ final class RecordingSession {
                                          bitrateMbps: plan.bitrateMbps, fps: fps)
                 e.completion = { [weak self] sb, status in
                     guard let self else { return }
-                    self.statLock.lock(); self.inFlight -= 1; self.statLock.unlock()
+                    let done = CFAbsoluteTimeGetCurrent()
+                    self.statLock.lock()
+                    self.inFlight -= 1
+                    if !self.submitTimes.isEmpty {
+                        let ms = (done - self.submitTimes.removeFirst()) * 1000
+                        self._latencyMs = self._latencyMs == 0 ? ms : self._latencyMs * 0.9 + ms * 0.1
+                    }
+                    if sb != nil {
+                        self._encFrames += 1
+                        self._encMpx += self.curMpx
+                    }
+                    self.statLock.unlock()
                     if let sb {
                         self.queue.async { self.handleEncoded(sb) }
                     } else if status != noErr {
@@ -134,7 +179,7 @@ final class RecordingSession {
                     }
                 }
                 encoder = e
-                statLock.lock(); _hw = e.isHardware; statLock.unlock()
+                statLock.lock(); _hw = e.isHardware; curMpx = Double(w * h) / 1e6; statLock.unlock()
             } catch {
                 report(error.localizedDescription, throttle: true)
                 return
@@ -142,9 +187,17 @@ final class RecordingSession {
         }
         let pts = CMTime(value: rel, timescale: 10_000_000)
         let dur = CMTime(value: frameDur, timescale: 10_000_000)
-        statLock.lock(); inFlight += 1; statLock.unlock()
+        statLock.lock()
+        inFlight += 1
+        _maxInFlightSeen = max(_maxInFlightSeen, inFlight)
+        submitTimes.append(CFAbsoluteTimeGetCurrent())
+        statLock.unlock()
         if encoder?.encode(pb, pts: pts, duration: dur) != true {
-            statLock.lock(); inFlight -= 1; _dropped += 1; statLock.unlock()
+            statLock.lock()
+            inFlight -= 1
+            _dropped += 1
+            if !submitTimes.isEmpty { submitTimes.removeLast() }
+            statLock.unlock()
         }
     }
 
@@ -222,6 +275,8 @@ final class RecordingSession {
         if writers.isEmpty {
             report("Nenhum destino disponível para gravar")
         }
+        let urls = writers.flatMap { $0.outputURLs }
+        statLock.lock(); _files = urls; statLock.unlock()
         onFiles?(paths)
     }
 
@@ -229,6 +284,7 @@ final class RecordingSession {
     private func finishWriters() {
         let old = writers
         writers = []
+        statLock.lock(); _files = []; statLock.unlock()
         for w in old {
             if let e = w.takeError() { report(e) }
             finishGroup.enter()
@@ -334,6 +390,12 @@ final class NativeRecordingSession {
         }
     }
     private var procs: [Proc] = []
+
+    /// Arquivos que o NDI Record está escrevendo agora.
+    var activeFiles: [URL] {
+        lock.lock(); defer { lock.unlock() }
+        return procs.map { URL(fileURLWithPath: $0.currentPath) }
+    }
     private var timer: DispatchSourceTimer?
     private var stopping = false
     private var chopIndex = 1
@@ -412,7 +474,7 @@ final class NativeRecordingSession {
                 exitGroup.leave()
                 throw error
             }
-            procs.append(proc)
+            lock.lock(); procs.append(proc); lock.unlock()
         }
         if segmentSeconds > 0 {
             let t = DispatchSource.makeTimerSource(queue: .global(qos: .utility))

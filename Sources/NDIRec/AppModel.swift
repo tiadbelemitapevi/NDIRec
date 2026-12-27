@@ -4,11 +4,29 @@ import AppKit
 struct VolumeStat: Identifiable, Equatable {
     var id: String
     var name: String
-    var freeBytes: Int64
-    var writeMbps: Double
+    var freeBytes: Int64                 // livre de verdade agora
+    var freeWithPurgeable: Int64 = 0     // + o que o macOS consegue liberar
+    var writeMbps: Double = 0            // taxa usada na previsão
+    var estimatedMbps: Double = 0        // pelas tabelas ou por medições anteriores
+    var appMeasuredMbps: Double?         // NDI Rec, medido pelo crescimento dos arquivos
+    var freeDropMbps: Double?            // queda real do espaço livre (todos os apps)
+    var io: DiskIOStat?                  // disco físico (todos os apps)
+    var measured = false                 // previsão baseada em medição real
+    var estimateMeasured = true          // a previsão usa taxas medidas antes (ensaio/gravação anterior)
     var remainingSec: Double {
-        writeMbps > 0 ? Double(freeBytes) * 8 / (writeMbps * 1e6) : .infinity
+        writeMbps > 0.01 ? Double(freeBytes) * 8 / (writeMbps * 1e6) : .infinity
     }
+}
+
+/// Codificação ProRes ou H.264/HEVC: medida durante a gravação, estimada antes.
+struct EncodeStat: Equatable {
+    var streams = 0
+    var mpxPerSec = 0.0
+    var load = 0.0                       // fração da capacidade estimada do chip
+    var latencyMs = 0.0                  // maior atraso médio entre os fluxos
+    var queue = 0                        // maior fila dentro do codificador no último segundo
+    var hardware: Bool?
+    var measured = false
 }
 
 struct AlertItem: Identifiable, Equatable {
@@ -20,15 +38,51 @@ struct AlertItem: Identifiable, Equatable {
 }
 
 struct GlobalStats: Equatable {
-    var appCPU: Double = 0           // % do Mac inteiro usado pelo NDI Rec
-    var systemCPU: Double = 0        // % do Mac inteiro
+    var appCPU: Double = 0           // % do Mac inteiro usado pelo NDI Rec (+ NDI Record + FFmpeg)
+    var systemCPU: Double = 0        // % do Mac inteiro (medido por núcleo)
     var volumes: [VolumeStat] = []
-    var networkMbps: Double = 0
-    var proResLoad: Double = 0       // fração da capacidade estimada
-    var h26xLoad: Double = 0
+    var networkMbps: Double = 0      // entrada MEDIDA na placa de rede
+    var networkOutMbps: Double = 0
+    var networkForecastMbps: Double = 0   // previsão de entrada ao começar a gravar
+    var linkMbps: Double = 0
+    var proRes = EncodeStat()
+    var h26x = EncodeStat()
     var alerts: [AlertItem] = []
     var forecastMode = true          // true = previsão (nada gravando)
     var totalWriteMbps: Double = 0
+    var tel = TelemetrySnapshot()
+
+    var proResLoad: Double { proRes.load }
+    var h26xLoad: Double { h26x.load }
+}
+
+/// Taxa medida numa gravação anterior (usada para prever as próximas com mais precisão).
+struct MeasuredRate {
+    var format: RecordFormat
+    var bitrate: Double
+    var video: VideoInfo
+    var mbps: Double
+
+    func matches(format f: RecordFormat, bitrate b: Double, video v: VideoInfo) -> Bool {
+        guard f == format, v.width == video.width, v.height == video.height,
+              abs(v.fps - video.fps) < 0.5 else { return false }
+        return !f.usesBitrate || abs(b - bitrate) < 0.5
+    }
+}
+
+func formatLink(_ mbps: Double) -> String {
+    guard mbps > 0 else { return "?" }
+    if mbps >= 1000 {
+        let g = mbps / 1000
+        let t = g.rounded() == g ? String(format: "%.0f", g) : String(format: "%.1f", g).replacingOccurrences(of: ".", with: ",")
+        return "\(t) GbE"
+    }
+    return "\(Int(mbps)) Mbps"
+}
+
+func formatMbps(_ mbps: Double) -> String {
+    if mbps >= 1000 { return String(format: "%.2f Gbps", mbps / 1000).replacingOccurrences(of: ".", with: ",") }
+    return "\(Int(mbps.rounded())) Mbps"
 }
 
 /// Estatísticas num objeto separado: só a barra inferior e os alertas redesenham a cada segundo.
@@ -76,8 +130,9 @@ final class AppModel: ObservableObject {
     private let store = ConfigStore()
     private var web: WebServer?
     private var statsTimer: Timer?
-    private var cpuMeter = CPUMeter()
-    private var sysMeter = SystemCPUMeter()
+    private var measuredRates: [UUID: MeasuredRate] = [:]       // por slot
+    private var measuredNDI: [String: MeasuredRate] = [:]       // por fonte NDI (fluxo completo real)
+    private var encPrev: [UUID: (c: RecordingSession.EncoderCounters, t: CFAbsoluteTime)] = [:]
     private var booted = false
     private var activity: NSObjectProtocol?
     private var loggedCritical = Set<String>()
@@ -127,6 +182,7 @@ final class AppModel: ObservableObject {
             return 2
         }
         restartWeb()
+        Telemetry.shared.start()
         statsTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.computeStats()
@@ -551,8 +607,12 @@ final class AppModel: ObservableObject {
         let r = rehearsal
         var overall = checks.map(\.level).max() ?? .ok
         var summary: [String] = []
-        summary.append(String(format: "CPU do Mac: pico de %.0f%%", r.maxSystemCPU))
-        if r.maxSystemCPU > 90 { overall = max(overall, .warn) }
+        summary.append(String(format: "CPU do Mac (medida): pico de %.0f%% · núcleos de desempenho %.0f%%", r.maxSystemCPU, r.maxPerfCPU))
+        if r.maxSystemCPU > 90 || r.maxPerfCPU > 95 { overall = max(overall, .warn) }
+        if r.maxGPU > 0 {
+            summary.append(String(format: "GPU (medida): pico de %.0f%%", r.maxGPU))
+            if r.maxGPU > 95 { overall = max(overall, .warn) }
+        }
         if r.maxProRes > 0 {
             summary.append("Codificação ProRes: pico de \(Int(r.maxProRes * 100))% da capacidade estimada")
             if r.maxProRes > 1 { overall = max(overall, .warn) }
@@ -561,10 +621,13 @@ final class AppModel: ObservableObject {
             summary.append("Codificação H.264/HEVC: pico de \(Int(r.maxH26x * 100))% da capacidade estimada")
             if r.maxH26x > 1 { overall = max(overall, .warn) }
         }
-        summary.append("Rede estimada: pico de \(Int(r.maxNetwork)) Mbps" + (r.maxNetwork > 900 ? " — acima de 1 GbE" : ""))
-        if r.maxNetwork > 900 { overall = max(overall, .warn) }
+        let link = r.linkMbps > 0 ? r.linkMbps : 1000
+        summary.append("Rede (medida na placa): pico de \(formatMbps(r.maxNetwork))"
+                       + (r.linkMbps > 0 ? " — \(Int(r.maxNetwork / link * 100))% do link de \(formatLink(r.linkMbps))" : ""))
+        if r.maxNetwork > 0.8 * link { overall = max(overall, .warn) }
         for v in stats.volumes {
-            summary.append("Disco \(v.name): \(formatBytes(v.freeBytes)) livres — com todos os quadros gravando cabe ≈ \(formatHoursMinutes(v.remainingSec))")
+            summary.append("Disco \(v.name): \(formatBytes(v.freeBytes)) livres — com todos os quadros gravando cabe ≈ \(formatHoursMinutes(v.remainingSec))"
+                           + (v.estimatedMbps > 0 && v.estimateMeasured ? " (\(formatMBps(fromMbps: v.estimatedMbps)), pelas taxas medidas no ensaio)" : ""))
             if v.remainingSec < 2 * 3600 { overall = max(overall, .warn) }
         }
         if r.deleteAfter {
@@ -670,25 +733,85 @@ final class AppModel: ObservableObject {
         guard let v = try? u.resourceValues(forKeys: [.volumeURLKey, .volumeNameKey,
                                                       .volumeAvailableCapacityForImportantUsageKey,
                                                       .volumeAvailableCapacityKey]) else { return nil }
-        let important = v.volumeAvailableCapacityForImportantUsage ?? 0
-        let free = important > 0 ? important : Int64(v.volumeAvailableCapacity ?? 0)
+        let free = Int64(v.volumeAvailableCapacity ?? 0)
         return (v.volume?.path ?? u.path, v.volumeName ?? u.lastPathComponent, free)
+    }
+
+    /// Taxa de gravação por destino deste slot: medida (agora ou numa gravação anterior igual) ou estimada.
+    func bestSlotMbps(_ e: SlotEngine) -> (mbps: Double, measured: Bool) {
+        if e.isRecording, let m = e.measuredMbps { return (m, true) }
+        let v = e.rt.video
+        if let r = measuredRates[e.id], r.matches(format: e.config.format, bitrate: e.config.bitrateMbps, video: v) {
+            return (r.mbps, true)
+        }
+        if e.config.format.isNative, let r = measuredNDI[e.config.sourceName],
+           r.matches(format: .nativeNDI, bitrate: 0, video: v) {
+            return (r.mbps, true)
+        }
+        return (Estimator.slotWriteMbps(e.config, rt: e.rt), false)
+    }
+
+    /// Fluxo NDI completo de uma fonte: medido em gravação nativa anterior, senão estimado.
+    private func ndiStreamMbps(source: String, video v: VideoInfo) -> Double {
+        if let r = measuredNDI[source], r.matches(format: .nativeNDI, bitrate: 0, video: v) { return r.mbps }
+        return Estimator.ndiFullMbps(w: v.width, h: v.height, fps: v.fps)
+    }
+
+    private static func changed(_ a: Double?, _ b: Double?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): return false
+        case let (x?, y?): return abs(x - y) > max(0.5, y * 0.02)
+        default: return true
+        }
     }
 
     func computeStats() {
         refreshRecordingCount()
         var s = GlobalStats()
-        s.appCPU = cpuMeter.sample()
-        s.systemCPU = sysMeter.sample()
+        let tel = Telemetry.shared.latest
+        s.tel = tel
+        s.systemCPU = tel.systemCPU
+        s.appCPU = tel.appShare
         let recording = recordingCount > 0
         s.forecastMode = !recording
         let considered = engines.filter { recording ? $0.isRecording : canRecord($0) }
+        let nowDate = Date()
+        let nowCF = CFAbsoluteTimeGetCurrent()
 
+        // o que medir no próximo segundo: arquivos em gravação e volumes de destino
+        var watchFiles: [UUID: [URL]] = [:]
+        for e in engines where e.isRecording { watchFiles[e.id] = e.activeRecordingFiles() }
+        var watchRoots: [URL] = []
+        var seenRoots = Set<String>()
+        for e in engines where e.isRecording || canRecord(e) {
+            for r in destinationRoots(for: e.config) where seenRoots.insert(r.path).inserted { watchRoots.append(r) }
+        }
+        Telemetry.shared.watch(files: watchFiles, volumes: watchRoots)
+
+        // taxa real de cada slot (por destino) e memória para as próximas previsões
+        for e in engines {
+            var m: Double?
+            if e.isRecording, let total = tel.slotWriteMbps[e.id], let start = e.recordStart,
+               nowDate.timeIntervalSince(start) >= 8 {
+                let v = total / Double(max(1, e.recordingFiles.count))
+                m = v
+                // a partir de 15 s a taxa já é confiável: o ensaio (30 s) também alimenta as previsões
+                if nowDate.timeIntervalSince(start) >= 15, v > 0, e.rt.video.width > 0 {
+                    let r = MeasuredRate(format: e.config.format, bitrate: e.config.bitrateMbps, video: e.rt.video, mbps: v)
+                    measuredRates[e.id] = r
+                    if e.config.format.isNative && !e.activeSource.isEmpty { measuredNDI[e.activeSource] = r }
+                }
+            }
+            if Self.changed(e.measuredMbps, m) { e.measuredMbps = m }
+        }
+
+        // discos: espaço livre real + taxa medida (gravando) ou prevista
         var vols: [String: VolumeStat] = [:]
         var volCache: [String: (key: String, name: String, free: Int64)] = [:]
-        var proRes = 0.0, h26x = 0.0
+        var anyMeasured = false
         for e in considered {
-            let mbps = Estimator.slotWriteMbps(e.config, rt: e.rt)
+            let rate = bestSlotMbps(e)
+            if e.isRecording && rate.measured { anyMeasured = true }
             for root in destinationRoots(for: e.config) where FileManager.default.fileExists(atPath: root.path) {
                 let info: (key: String, name: String, free: Int64)
                 if let cached = volCache[root.path] {
@@ -697,31 +820,76 @@ final class AppModel: ObservableObject {
                     volCache[root.path] = fresh
                     info = fresh
                 } else { continue }
-                var v = vols[info.key] ?? VolumeStat(id: info.key, name: info.name, freeBytes: info.free, writeMbps: 0)
-                v.writeMbps += mbps
+                var v = vols[info.key] ?? VolumeStat(id: info.key, name: info.name, freeBytes: info.free)
+                v.estimatedMbps += rate.mbps
+                v.estimateMeasured = v.estimateMeasured && rate.measured
                 vols[info.key] = v
-                s.totalWriteMbps += mbps
             }
-            if e.config.format.isProRes { proRes += Estimator.encodeMpx(e.config, rt: e.rt) }
-            if e.config.format.usesBitrate { h26x += Estimator.encodeMpx(e.config, rt: e.rt) }
+        }
+        for (k, var v) in vols {
+            if let t = tel.volumes[k] {
+                v.freeBytes = t.free
+                v.freeWithPurgeable = t.freeWithPurgeable
+                v.appMeasuredMbps = t.appWriteMbps
+                v.freeDropMbps = t.freeDropMbps
+                v.io = t.io
+            }
+            if recording, anyMeasured, let app = v.appMeasuredMbps {
+                // o que realmente enche o disco: os arquivos do app ou, se for maior, a queda do espaço livre
+                // (inclui Logic, conversões e outros apps gravando no mesmo disco)
+                v.writeMbps = max(app, v.freeDropMbps ?? 0)
+                v.measured = true
+            } else {
+                v.writeMbps = v.estimatedMbps
+            }
+            vols[k] = v
         }
         s.volumes = vols.values.sorted { $0.name < $1.name }
-        s.proResLoad = proRes / Estimator.proResCapacityMpx
-        s.h26xLoad = h26x / Estimator.h26xCapacityMpx
+        s.totalWriteMbps = s.volumes.map(\.writeMbps).reduce(0, +)
 
-        // rede: cada receptor + processos NDI Record (cada um recebe o fluxo completo)
-        // cada FONTE é recebida uma vez (receptor compartilhado), não cada quadro
-        var net = 0.0
-        for src in ReceiverHub.shared.activeSources() {
-            let v = engines.first { $0.activeSource == src.source && $0.rt.video.width > 0 }?.rt.video ?? VideoInfo()
-            net += src.full ? Estimator.ndiFullMbps(w: v.width, h: v.height, fps: v.fps) : 4
+        // codificação: vazão real do codificador durante a gravação, estimativa antes
+        var pr = EncodeStat(), hx = EncodeStat()
+        var estPR = 0.0, estHX = 0.0, nPR = 0, nHX = 0
+        for e in considered {
+            if e.config.format.isProRes { estPR += Estimator.encodeMpx(e.config, rt: e.rt); nPR += 1 }
+            if e.config.format.usesBitrate { estHX += Estimator.encodeMpx(e.config, rt: e.rt); nHX += 1 }
         }
-        // o NDI Record nativo abre a sua própria conexão por destino
-        for e in engines where e.isRecording && e.config.format.isNative {
-            let v = e.rt.video
-            net += Estimator.ndiFullMbps(w: v.width, h: v.height, fps: v.fps) * Double(destinationRoots(for: e.config).count)
+        for e in engines {
+            guard e.isRecording, let c = e.encoderCounters() else { encPrev[e.id] = nil; continue }
+            let prev = encPrev[e.id]
+            encPrev[e.id] = (c: c, t: nowCF)
+            guard let p = prev, nowCF > p.t, c.mpx >= p.c.mpx else { continue }
+            let mpxps = (c.mpx - p.c.mpx) / (nowCF - p.t)
+            var t = c.format.isProRes ? pr : hx
+            t.streams += 1
+            t.mpxPerSec += mpxps
+            t.latencyMs = max(t.latencyMs, c.latencyMs)
+            t.queue = max(t.queue, c.maxInFlight)
+            if let hw = c.hardware { t.hardware = (t.hardware ?? true) && hw }
+            t.measured = true
+            if c.format.isProRes { pr = t } else { hx = t }
         }
-        s.networkMbps = net
+        if !pr.measured { pr.mpxPerSec = estPR; pr.streams = nPR }
+        if !hx.measured { hx.mpxPerSec = estHX; hx.streams = nHX }
+        pr.load = pr.mpxPerSec / Estimator.proResCapacityMpx
+        hx.load = hx.mpxPerSec / Estimator.h26xCapacityMpx
+        s.proRes = pr
+        s.h26x = hx
+
+        // rede: medida na placa; antes de gravar, soma o que a gravação vai acrescentar
+        // (cada gravação NDI nativa abre um fluxo completo por destino; ProRes/H.264 já recebem em banda cheia)
+        s.networkMbps = tel.netInMbps
+        s.networkOutMbps = tel.netOutMbps
+        s.linkMbps = tel.linkMbps
+        var extra = 0.0
+        if !recording {
+            for e in considered where e.config.format.isNative {
+                let dests = destinationRoots(for: e.config).filter { FileManager.default.fileExists(atPath: $0.path) }.count
+                extra += ndiStreamMbps(source: e.config.sourceName, video: e.rt.video) * Double(max(1, dests))
+            }
+        }
+        s.networkForecastMbps = tel.netInMbps + extra
+        let net = recording ? s.networkMbps : s.networkForecastMbps
 
         // alertas — cada um com uma chave estável (permite fechar sem voltar a cada segundo).
         // Antes de gravar são só previsão: nunca aparecem como críticos.
@@ -744,30 +912,47 @@ final class AppModel: ObservableObject {
                                         text: "Disco \(v.name) quase cheio (\(formatBytes(v.freeBytes)) livres)", critical: true))
             } else if rem < 60 * 60 {
                 alerts.append(AlertItem(key: "disk:\(v.id)",
-                                        text: "\(prefix)Disco \(v.name) enche em \(formatHoursMinutes(rem))",
+                                        text: "\(prefix)Disco \(v.name) enche em \(formatHoursMinutes(rem))\(v.measured ? " (pela gravação medida)" : "")",
                                         critical: recording && rem < 15 * 60))
             }
         }
-        if s.proResLoad > 1.0 {
+        if pr.load > 1.0 {
             alerts.append(AlertItem(key: "prores",
-                                    text: "\(prefix)Carga ProRes ≈ \(Int(s.proResLoad * 100))% da capacidade estimada deste Mac — risco de perder quadros",
-                                    critical: recording && s.proResLoad > 1.3))
+                                    text: "\(prefix)ProRes \(Int(pr.mpxPerSec)) Mpx/s ≈ \(Int(pr.load * 100))% da capacidade estimada deste Mac — risco de perder quadros",
+                                    critical: recording && pr.load > 1.3))
         }
-        if s.h26xLoad > 1.0 {
+        if hx.load > 1.0 {
             alerts.append(AlertItem(key: "h26x",
-                                    text: "\(prefix)Carga H.264/HEVC ≈ \(Int(s.h26xLoad * 100))% da capacidade estimada — risco de perder quadros",
-                                    critical: recording && s.h26xLoad > 1.3))
+                                    text: "\(prefix)H.264/HEVC \(Int(hx.mpxPerSec)) Mpx/s ≈ \(Int(hx.load * 100))% da capacidade estimada — risco de perder quadros",
+                                    critical: recording && hx.load > 1.3))
         }
         if s.systemCPU > 90 {
-            alerts.append(AlertItem(key: "cpu", text: "CPU do Mac em \(Int(s.systemCPU))% há alguns segundos",
+            alerts.append(AlertItem(key: "cpu", text: "CPU do Mac em \(Int(s.systemCPU))% (núcleos de desempenho \(Int(tel.perfAvg))%)",
                                     critical: recording && s.systemCPU > 97))
+        } else if tel.perfCount > 0 && tel.perfAvg > 95 {
+            alerts.append(AlertItem(key: "cpu", text: "Núcleos de desempenho em \(Int(tel.perfAvg))% — pouca folga para gravação e plugins",
+                                    critical: false))
         }
-        if net > 900 {
-            alerts.append(AlertItem(key: "net",
-                                    text: "Rede estimada \(Int(net)) Mbps — acima de 1 GbE. Use 2,5/10 GbE ou deixe os quadros só de exibição em baixa banda",
-                                    critical: recording && net > 1500))
+        if let g = tel.gpu, g > 95 {
+            alerts.append(AlertItem(key: "gpu", text: "GPU em \(Int(g))% — a exibição pode travar. Limite a exibição a 30 fps ou use baixa banda nos quadros",
+                                    critical: false))
         }
-        let nowDate = Date()
+        if tel.memPressure >= 4 {
+            alerts.append(AlertItem(key: "mem", text: "Memória do Mac em pressão crítica — feche apps que não estão em uso",
+                                    critical: recording))
+        } else if tel.memPressure == 2 {
+            alerts.append(AlertItem(key: "mem", text: "Memória do Mac em pressão alta (\(formatBytes(Int64(tel.memUsed))) de \(formatBytes(Int64(tel.memTotal))))",
+                                    critical: false))
+        }
+        let link = tel.linkMbps > 0 ? tel.linkMbps : 1000
+        let linkText = tel.linkMbps > 0 ? formatLink(tel.linkMbps) : "1 GbE (presumido)"
+        if net > 0.8 * link {
+            let pct = Int(net / link * 100)
+            let text = recording
+                ? "Rede recebendo \(formatMbps(net)) — \(pct)% do link de \(linkText). Deixe os quadros só de exibição em baixa banda ou use rede mais rápida"
+                : "Previsão: ao gravar, a rede deve receber ≈ \(formatMbps(net)) — \(pct)% do link de \(linkText)"
+            alerts.append(AlertItem(key: "net", text: text, critical: recording && net > 0.92 * link))
+        }
         for e in engines {
             // quadros descartados: avisa só enquanto o número estiver aumentando
             if e.isRecording {
