@@ -2,6 +2,40 @@
 
 Todas as versões do NDI Rec. A mais recente fica no topo.
 
+## [1.3.0] — 2026-12-27
+
+**Medições reais no lugar de estimativas**
+- **Disco:** a taxa de gravação agora é medida pelo crescimento real dos arquivos (vídeo e WAV) de cada câmera. A previsão de "cabe" usa a taxa medida ou, se for maior, a queda real do espaço livre, que inclui o Logic, as conversões e outros apps gravando no mesmo disco. O espaço livre mostrado é o livre de verdade; o que o macOS ainda pode liberar aparece à parte.
+- **Rede:** medida nos contadores da placa, com entrada e saída por interface, nome (Ethernet, adaptador USB etc.) e velocidade do link. Os alertas comparam com o link real (1, 2,5 ou 10 GbE). Antes de gravar, a previsão soma ao tráfego atual as conexões extras que cada gravação NDI nativa abre, uma por destino.
+- **CPU:** medida por núcleo. O uso do app inclui os processos NDI Record (gravação nativa) e FFmpeg (conversões), que antes ficavam de fora. O valor aparece no padrão do Monitor de Atividade (100% = um núcleo) e como % do Mac.
+- **GPU:** utilização real, pela mesma fonte do Monitor de Atividade.
+- **ProRes e H.264/HEVC:** durante a gravação, mostra a vazão real do codificador (Mpx/s), o atraso médio, a fila e se está em hardware.
+- **Memória:** usada, total e nível de pressão.
+- **Previsões mais certas:** depois de um ensaio ou de uma gravação, cada câmera passa a usar a taxa medida, inclusive o bitrate real de cada fonte NDI.
+
+**Monitor do Mac na barra inferior**
+- A barra mostra um traço por núcleo de eficiência (E) e de desempenho (P), além de CPU, uso do app, GPU, memória, rede e ProRes.
+- Um clique abre os detalhes:
+  - cada núcleo com o seu percentual;
+  - os processos do app;
+  - a rede por interface;
+  - por disco, a gravação do app, a escrita e a leitura de todos os apps no disco físico, a latência de escrita e a previsão com a sua base (medida ou estimada);
+  - a codificação.
+- Quando a janela fica estreita, a barra passa para uma versão compacta.
+
+**Outros**
+- Novos alertas:
+  - GPU acima de 95%;
+  - pressão de memória alta ou crítica;
+  - núcleos de desempenho saturados.
+- O relatório do ensaio traz:
+  - CPU e núcleos de desempenho medidos;
+  - GPU;
+  - a rede em % do link real;
+  - a previsão de disco pelas taxas medidas no ensaio.
+- Os quadros mostram "medido" na taxa de gravação quando o valor é real.
+- O controle pelo celular mostra CPU (E/P), GPU, memória e rede medidas.
+
 ## [1.2.0] — 2026-12-27
 
 **Pedidos**

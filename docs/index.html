@@ -208,9 +208,9 @@
       <div class="mgrid" id="mgrid"></div>
       <div class="mfoot">
         <span class="tag">GRAVANDO</span>
-        <span>SanDisk: 1,6 TB livres · 1.180 Mbps · cabe 3h04</span>
-        <span>CPU Mac 23% · app 6%</span>
-        <span>Rede ≈ 1.210 Mbps</span>
+        <span>SanDisk: 1,6 TB · 148 MB/s · cabe 3h04</span>
+        <span>E ▂▃▂▂ P ▃▂▄▂▃▂▂▃▂▂▃▂ · CPU 23% · GPU 18%</span>
+        <span>Rede ↓ 1,21 Gbps</span>
         <span>ProRes 33%</span>
       </div>
     </div>
@@ -315,7 +315,7 @@
           <li>Em <b>Configurações</b>, defina o <b>destino principal</b> e, se possível, um destino de <b>redundância</b> num disco diferente.</li>
           <li>Escolha se quer <b>dividir os arquivos</b> a cada 5, 10, 15, 30 ou 60 minutos (opcional).</li>
           <li>Em cada quadro (⚙), escolha a função <b>Gravar + exibir</b>, o formato e os canais de áudio.</li>
-          <li>Confira a previsão na barra inferior: espaço livre, taxa e quanto tempo cabe em cada disco.</li>
+          <li>Confira a previsão na barra inferior: espaço livre, taxa e quanto tempo cabe em cada disco. Durante a gravação, os números passam a ser medidos de verdade (crescimento dos arquivos e espaço livre real), e não estimados.</li>
           <li>Clique em <b>Gravar todos</b> (<kbd>⇧⌘R</kbd>). Cada quadro mostra <b>REC</b> com o tempo decorrido.</li>
           <li>Para parar, use <b>Parar todos</b> ou o botão de cada quadro. O app sempre pede confirmação.</li>
         </ol>
@@ -431,6 +431,26 @@
       <div class="card">
         <h3>Junto com Logic, vMix e afins</h3>
         <p>Recepção e gravação rodam com prioridade alta. Conversões, controle web e estatísticas usam prioridade baixa, nos núcleos de eficiência. O áudio do Logic roda em tempo real, acima de tudo. Para sobrar o máximo de processador: NDI nativo, exibição em baixa banda e até 30 fps na tela.</p>
+      </div>
+      <div class="card">
+        <h3>Monitor do Mac medido, não estimado</h3>
+        <p>A barra inferior mostra, a cada segundo:</p>
+        <ul>
+          <li>o uso de cada núcleo de eficiência (E) e de desempenho (P);</li>
+          <li>a GPU, com a mesma fonte do Monitor de Atividade;</li>
+          <li>a memória;</li>
+          <li>a rede, medida na placa;</li>
+          <li>a taxa real de gravação de cada disco, pelo crescimento dos arquivos.</li>
+        </ul>
+        <p style="margin-top:10px">Clique nela para ver os detalhes:</p>
+        <ul>
+          <li>cada núcleo;</li>
+          <li>o consumo do app, incluindo as gravações NDI nativas e as conversões;</li>
+          <li>a escrita de todos os apps no disco físico;</li>
+          <li>a latência de escrita;</li>
+          <li>a vazão e o atraso do codificador ProRes.</li>
+        </ul>
+        <p style="margin-top:10px">Depois de um ensaio ou de uma gravação, as previsões usam as taxas medidas daquela câmera.</p>
       </div>
       <div class="card">
         <h3>Mesma fonte em vários quadros</h3>
