@@ -88,8 +88,9 @@ final class CapacityTest: ObservableObject {
                          base: Double, span: Double) -> (mpx: Double, hw: Bool?)? {
         var encoders: [VideoEncoder] = []
         for _ in 0..<streams {
+            // fps 0: sem "taxa esperada" — o codificador não se limita a 60 quadros/s por fluxo
             guard let e = try? VideoEncoder(width: Self.width, height: Self.height, format: format,
-                                            bitrateMbps: bitrate, fps: 60) else { break }
+                                            bitrateMbps: bitrate, fps: 0) else { break }
             encoders.append(e)
         }
         guard !encoders.isEmpty else { return nil }
@@ -149,6 +150,10 @@ final class CapacityTest: ObservableObject {
         }
         if cancelled { return nil }
         let mpx = Double(counter.value) * mpxPerFrame / Self.measureSeconds
+        EventLog.write(String(format: "Teste de capacidade — %@: %.0f Mpx/s (%d fluxos, %.0f quadros/s por fluxo, %@)",
+                              format.label, mpx, encoders.count,
+                              Double(counter.value) / Self.measureSeconds / Double(encoders.count),
+                              hw == false ? "software" : "hardware"))
         return (mpx, hw)
     }
 

@@ -2,6 +2,44 @@
 
 Todas as versões do NDI Rec. A mais recente fica no topo.
 
+## [1.4.0] — 2026-12-27
+
+**Teste de capacidade (teto real de codificação)**
+- A Apple publica quantos motores ProRes e de vídeo cada chip tem, mas não a vazão em Mpx/s. Até aqui o app usava uma estimativa conservadora por chip.
+- Novo botão **Medir o teto real deste Mac**, em Configurações › Este Mac e no painel do monitor:
+  - roda o mesmo codificador e as mesmas configurações da gravação, com 12 fluxos 1080p em ProRes e 8 em H.264/HEVC ao mesmo tempo, durante cerca de 20 s;
+  - o máximo medido vira o teto (100%) do percentual;
+  - com teto medido, o aviso aparece a partir de 85%, e o crítico a partir de 100%;
+  - o painel mostra quantas câmeras 1080p60 cabem, com folga de 15%.
+- O teto fica salvo e ligado ao chip deste Mac. Uma configuração importada de outro Mac volta à estimativa.
+
+**Botão único Gravar todos / Parar todos**
+- Na barra de cima e no controle pelo celular, o botão vira "Parar todos" enquanto há gravação. Durante o ensaio, mostra "Ensaio em andamento".
+
+**Convivência com o Logic ao vivo**
+- Avisos novos:
+  - **Mac quente:** o macOS está reduzindo o desempenho, o que derruba o áudio em tempo real mesmo sem a CPU no máximo;
+  - **Modo de Pouca Energia** ligado;
+  - **Mac na bateria.**
+- **Registro de desempenho:** o registro de eventos anota início e fim, com o horário, de cada episódio:
+  - núcleos de desempenho acima de 85%;
+  - GPU acima de 90%;
+  - temperatura alta;
+  - pressão de memória;
+  - rede acima de 85% do link;
+  - disco lento (mais de 50 ms por escrita);
+  - recepção NDI descartando vídeo ou áudio;
+  - engasgos de disco.
+  Dá para cruzar com o momento exato de uma falha no Logic.
+- **Disco:** nova opção, ligada por padrão, que dá prioridade ao disco do Logic e de outros apps. O NDI Rec segura até 10 s de vídeo e 30 s de áudio na memória enquanto espera.
+- A exibição dos quadros passou a ter prioridade menor, deixando mais folga para o áudio em tempo real de outros apps.
+- Configurações › Convivência com o Logic traz as recomendações de montagem: portas, discos, energia e formato de gravação.
+
+**Robustez das gravações**
+- **Fonte parada (ex.: tela de PC estática) em ProRes/H.264:** depois de 2 s sem vídeo novo, o app repete o último quadro. O arquivo mantém a taxa constante e o áudio não trava esperando o vídeo; antes, ele podia se perder por alguns segundos e voltar. Quando a fonte volta, a linha do tempo continua sem saltos.
+- A fila na memória para engasgos de disco passou a ser medida em tempo: até 10 s de vídeo e 30 s de áudio (antes eram 2 s de vídeo em 60p). Perdas por disco lento agora entram na contagem de quadros perdidos e geram aviso.
+- **Áudio:** variações de até 250 ms no relógio da fonte agora são absorvidas (antes, 40 ms já criavam um pequeno buraco). Saltos reais da fonte e correções de deriva vão para o registro de eventos.
+
 ## [1.3.0] — 2026-12-27
 
 **Medições reais no lugar de estimativas**
